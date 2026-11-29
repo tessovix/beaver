@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Beaver meter</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Beaver meter</h1>
+    <p>Claude Code logs on this machine. The report stays on this machine.</p>
+  </header>
+
+  <main>
+    <form id="filter" class="filter">
+      <fieldset>
+        <legend>Period</legend>
+        <label><input type="radio" name="days" value="1"><span>1 day</span></label>
+        <label><input type="radio" name="days" value="7"><span>7 days</span></label>
+        <label><input type="radio" name="days" value="30" checked><span>30 days</span></label>
+        <label><input type="radio" name="days" value="90"><span>90 days</span></label>
+      </fieldset>
+      <label class="project">Project path contains
+        <input type="text" name="project" maxlength="200" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="submit">Show</button>
+    </form>
+
+    <p id="status" role="status"></p>
+    <noscript><p>This page needs JavaScript. You can also run <code>beaver meter</code>.</p></noscript>
+
+    <div id="report" hidden>
+      <dl id="tiles" class="tiles"></dl>
+
+      <section>
+        <h2>Cost by token type</h2>
+        <div class="scroll"><table id="types"></table></div>
+      </section>
+
+      <section>
+        <h2>Models</h2>
+        <div class="scroll"><table id="models"></table></div>
+      </section>
+
+      <section>
+        <h2>Main sessions and subagents</h2>
+        <div class="scroll"><table id="sources"></table></div>
+      </section>
+
+      <section>
+        <h2>Sessions with the highest cost</h2>
+        <div class="scroll"><table id="sessions"></table></div>
+      </section>
+
+      <section>
+        <h2>Tools</h2>
+        <p class="hint">The largest results are first. A mark shows a tool that fails often.</p>
+        <div class="scroll"><table id="tools"></table></div>
+      </section>
+
+      <section>
+        <h2>About these numbers</h2>
+        <ul id="notes"></ul>
+      </section>
+    </div>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

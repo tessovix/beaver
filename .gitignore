@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+# runtime data and secrets: never commit
+keys.json
+*.key
+*.jsonl
+.env
+.env.*
+!.env.example
+# editor and OS
+.vscode/
+.idea/
+.DS_Store
+# release artifacts
+dist/

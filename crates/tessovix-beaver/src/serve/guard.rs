@@ -1,0 +1,136 @@
+//! Response tap: builds the profile row when the proxied stream ends or is dropped.
+
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Instant;
+
+use axum::body::Bytes;
+use axum::http::HeaderMap;
+use tokio::sync::mpsc;
+use tokio_stream::Stream;
+
+use super::{AppState, elapsed_ms, header_str, now_ms};
+use crate::profile::{Api, Features, Row, agent_from_ua};
+use crate::usage::UsageTap;
+
+/// Builds the row when dropped: at stream end, or when the client goes away (`aborted`).
+pub(super) struct Guard {
+    pub(super) tx: mpsc::Sender<Row>,
+    pub(super) st: AppState,
+    pub(super) row: Row,
+    pub(super) started: Instant,
+    pub(super) tap: Option<UsageTap>,
+    pub(super) finished: bool,
+}
+
+impl Guard {
+    pub(super) fn new(
+        st: &AppState,
+        api: Api,
+        f: &Features,
+        headers: &HeaderMap,
+        session_hdr: Option<&str>,
+        started: Instant,
+    ) -> Self {
+        let salt = &st.cfg.salt;
+        let row = Row {
+            ts: now_ms(),
+            api,
+            agent: agent_from_ua(header_str(headers, "user-agent").unwrap_or_default()).to_owned(),
+            model: f.model.clone(),
+            stream: f.stream,
+            est_input_tokens: f.est_input_tokens,
+            system_chars: f.system_chars,
+            message_count: f.message_count,
+            user_turns: f.user_turns,
+            tool_count: f.tool_count,
+            tool_result_count: f.tool_result_count,
+            has_image: f.has_image,
+            max_tokens: f.max_tokens,
+            call_type: f.call_type(),
+            project: f.project(salt),
+            session: f.session(salt, session_hdr),
+            turn_index: f.user_turns,
+            first_in_session: false,
+            status: 0,
+            error: None,
+            ttft_ms: None,
+            duration_ms: 0,
+            aborted: false,
+            input_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+            route: "frontier".to_owned(),
+            route_reason: "passthrough".to_owned(),
+        };
+        Self {
+            tx: st.cfg.rows.clone(),
+            st: Arc::clone(st),
+            row,
+            started,
+            tap: None,
+            finished: false,
+        }
+    }
+
+    pub(super) fn on_chunk(&mut self, chunk: &[u8]) {
+        if self.row.ttft_ms.is_none() {
+            self.row.ttft_ms = Some(elapsed_ms(self.started));
+        }
+        if let Some(tap) = &mut self.tap {
+            tap.push(chunk);
+        }
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let mut row = self.row.clone();
+        row.duration_ms = elapsed_ms(self.started);
+        row.aborted = !self.finished;
+        if let Some(tap) = self.tap.take() {
+            let u = tap.finish();
+            row.cost_usd = if row.route == super::ROUTE_LOCAL {
+                Some(0.0)
+            } else {
+                self.st.cfg.prices.cost(&row.model, &u)
+            };
+            row.input_tokens = u.input_tokens;
+            row.cache_read_tokens = u.cache_read_tokens;
+            row.cache_write_tokens = u.cache_write_tokens;
+            row.output_tokens = u.output_tokens;
+            row.error = u.error.or(row.error);
+        }
+        if self.tx.try_send(row).is_err() {
+            tracing::warn!("profile queue full or closed; row dropped");
+        }
+    }
+}
+
+type UpstreamStream = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
+
+/// Response body that passes chunks through untouched while feeding the guard.
+pub(super) struct Tapped {
+    pub(super) inner: UpstreamStream,
+    pub(super) guard: Option<Guard>,
+}
+
+impl Stream for Tapped {
+    type Item = Result<Bytes, reqwest::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = &mut *self;
+        let poll = this.inner.as_mut().poll_next(cx);
+        if let Some(g) = &mut this.guard {
+            match &poll {
+                Poll::Ready(Some(Ok(b))) => g.on_chunk(b),
+                Poll::Ready(None) => g.finished = true,
+                _ => {}
+            }
+        }
+        poll
+    }
+}

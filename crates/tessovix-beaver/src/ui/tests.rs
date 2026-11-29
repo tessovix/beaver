@@ -1,0 +1,245 @@
+#![allow(clippy::unwrap_used, reason = "test code")]
+
+use std::path::PathBuf;
+
+use axum::http::header;
+use reqwest::{Client, Method, Response};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+use super::guard::is_local_host;
+use super::{APP_CSS, APP_JS, INDEX_HTML, parse_listen, router};
+use crate::meter::Source;
+use crate::price::Prices;
+
+const SECRET: &str = "SECRET-MARKER-5e0a";
+/// Time of each invented line. [`ALL_DAYS`] holds it for ten years.
+const LINE_TIME: &str = "2026-11-20T10:00:00Z";
+const ALL_DAYS: &str = "days=3650";
+
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn assistant(id: &str, cwd: &str) -> String {
+    let line = json!({
+        "type": "assistant", "sessionId": "11112222-3333", "requestId": id,
+        "timestamp": LINE_TIME, "cwd": cwd,
+        "message": {"id": id, "model": "claude-sonnet-4",
+            "content": [{"type": "text", "text": SECRET},
+                {"type": "tool_use", "id": format!("t-{id}"), "name": "Bash",
+                    "input": {"command": SECRET}}],
+            "usage": {"input_tokens": 1000, "output_tokens": 10}}
+    });
+    format!("{line}\n")
+}
+
+fn tool_error(id: &str, cwd: &str) -> String {
+    let line = json!({
+        "type": "user", "sessionId": "11112222-3333", "timestamp": LINE_TIME, "cwd": cwd,
+        "message": {"content": [{"type": "tool_result", "tool_use_id": format!("t-{id}"),
+            "is_error": true, "content": SECRET}]}
+    });
+    format!("{line}\n")
+}
+
+/// A running server on a random port, with invented logs of two projects.
+struct Server {
+    port: u16,
+    logs: TempDir,
+}
+
+impl Server {
+    async fn start() -> Self {
+        let logs =
+            TempDir(std::env::temp_dir().join(format!("beaver-ui-{}", uuid::Uuid::new_v4())));
+        std::fs::create_dir_all(&logs.0).unwrap();
+        let cwd = format!("/w/{SECRET}/alpha");
+        let text = [
+            assistant("m1", &cwd),
+            tool_error("m1", &cwd),
+            assistant("m2", "/w/beta"),
+        ]
+        .concat();
+        std::fs::write(logs.0.join("s.jsonl"), text).unwrap();
+        let source = Source::new(vec![logs.0.clone()], Prices::default());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, router(source, port)).await });
+        Self { port, logs }
+    }
+
+    async fn send(&self, method: Method, path: &str, host: Option<&str>) -> Response {
+        let url = format!("http://127.0.0.1:{}{path}", self.port);
+        let mut request = Client::new().request(method, url);
+        if let Some(host) = host {
+            request = request.header(header::HOST, host);
+        }
+        request.send().await.unwrap()
+    }
+
+    async fn get(&self, path: &str) -> Response {
+        self.send(Method::GET, path, None).await
+    }
+
+    async fn summary(&self, query: &str) -> Value {
+        let response = self.get(&format!("/api/summary?{query}")).await;
+        assert_eq!(response.status(), 200, "{query}");
+        response.json().await.unwrap()
+    }
+}
+
+fn assert_security_headers(response: &Response) {
+    let headers = response.headers();
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(csp.starts_with("default-src 'self';"), "{csp}");
+    assert!(!csp.contains("unsafe"), "{csp}");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+}
+
+#[test]
+fn listen_address_must_be_loopback() {
+    for good in ["127.0.0.1:4001", "127.0.0.1:0", "[::1]:4001"] {
+        assert!(parse_listen(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "0.0.0.0:4001",
+        "[::]:4001",
+        "192.168.1.2:4001",
+        "127.0.0.2:4001",
+        "localhost:4001",
+        "127.0.0.1",
+        "",
+    ] {
+        assert!(parse_listen(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn host_must_be_a_local_name_with_the_port() {
+    for good in ["127.0.0.1:80", "localhost:80", "LocalHost:80", "[::1]:80"] {
+        assert!(is_local_host(good, 80), "{good}");
+    }
+    for bad in [
+        "127.0.0.1",
+        "localhost:81",
+        "localhost:080",
+        "evil.example:80",
+        "127.0.0.1.evil.example:80",
+        "localhost.evil.example:80",
+        "::1:80",
+        "",
+    ] {
+        assert!(!is_local_host(bad, 80), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn page_and_files_have_the_security_headers() {
+    let server = Server::start().await;
+    for (path, kind) in [
+        ("/", "text/html"),
+        ("/app.css", "text/css"),
+        ("/app.js", "text/javascript"),
+    ] {
+        let response = server.get(path).await;
+        assert_eq!(response.status(), 200, "{path}");
+        assert_security_headers(&response);
+        let content_type = response.headers()[header::CONTENT_TYPE].to_str().unwrap();
+        assert!(content_type.starts_with(kind), "{path}: {content_type}");
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_foreign_host_and_other_methods() {
+    let server = Server::start().await;
+    let foreign = format!("evil.example:{}", server.port);
+    for path in ["/", "/api/summary", "/nothing"] {
+        let response = server.send(Method::GET, path, Some(&foreign)).await;
+        assert_eq!(response.status(), 403, "{path}");
+        assert_security_headers(&response);
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(body["error"]["type"], "invalid_request_error");
+    }
+    for method in [Method::POST, Method::OPTIONS, Method::HEAD, Method::DELETE] {
+        let response = server.send(method.clone(), "/api/summary", None).await;
+        assert_eq!(response.status(), 405, "{method}");
+        assert_security_headers(&response);
+    }
+    let local = format!("localhost:{}", server.port);
+    let response = server.send(Method::GET, "/", Some(&local)).await;
+    assert_eq!(response.status(), 200);
+    let missing = server.get("/nothing").await;
+    assert_eq!(missing.status(), 404);
+    assert_security_headers(&missing);
+}
+
+#[tokio::test]
+async fn query_values_have_limits() {
+    let server = Server::start().await;
+    let long = format!("project={}", "a".repeat(201));
+    for bad in ["days=0", "days=3651", "days=-1", "days=x", "other=1", &long] {
+        let response = server.get(&format!("/api/summary?{bad}")).await;
+        assert_eq!(response.status(), 400, "{bad}");
+        assert_security_headers(&response);
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(body["error"]["type"], "invalid_request_error", "{bad}");
+    }
+    let longest = format!("project={}", "a".repeat(200));
+    for good in ["", "days=1", ALL_DAYS, "project=", &longest] {
+        server.summary(good).await;
+    }
+}
+
+#[tokio::test]
+async fn summary_holds_the_meter_numbers_and_no_content() {
+    let server = Server::start().await;
+    let response = server.get(&format!("/api/summary?{ALL_DAYS}")).await;
+    assert_security_headers(&response);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+    let text = response.text().await.unwrap();
+    assert!(!text.contains(SECRET), "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["totals"]["requests"], 2);
+    assert_eq!(body["tools"][0]["errors"], 1);
+    let alpha = server.summary(&format!("{ALL_DAYS}&project=alpha")).await;
+    assert_eq!(alpha["totals"]["requests"], 1);
+}
+
+#[tokio::test]
+async fn keeps_the_last_report_for_the_same_query() {
+    let server = Server::start().await;
+    assert_eq!(server.summary(ALL_DAYS).await["totals"]["requests"], 2);
+    std::fs::write(server.logs.0.join("new.jsonl"), assistant("m3", "/w/beta")).unwrap();
+    assert_eq!(server.summary(ALL_DAYS).await["totals"]["requests"], 2);
+    let other = server.summary(&format!("{ALL_DAYS}&project=beta")).await;
+    assert_eq!(other["totals"]["requests"], 2);
+    assert_eq!(server.summary(ALL_DAYS).await["totals"]["requests"], 3);
+}
+
+#[tokio::test]
+async fn an_unreadable_log_directory_gives_no_detail() {
+    let server = Server::start().await;
+    std::fs::remove_dir_all(&server.logs.0).unwrap();
+    let response = server.get("/api/summary").await;
+    assert_eq!(response.status(), 500);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["error"]["message"], "cannot read the session logs");
+}
+
+#[test]
+fn the_page_has_no_inline_code_and_no_remote_file() {
+    for forbidden in ["<style", " style=", "<script>", " onclick=", " onload="] {
+        assert!(!INDEX_HTML.contains(forbidden), "{forbidden}");
+    }
+    for asset in [INDEX_HTML, APP_CSS, APP_JS] {
+        for forbidden in ["http://", "https://", "@import", "innerHTML"] {
+            assert!(!asset.contains(forbidden), "{forbidden}");
+        }
+    }
+}

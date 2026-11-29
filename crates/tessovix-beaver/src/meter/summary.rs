@@ -1,0 +1,229 @@
+//! Records and prices to the numbers that the meter prints.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::collect::Records;
+use super::parse::{Request, Tokens, UNKNOWN};
+use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
+use crate::price::{Price, Prices};
+
+const TOKEN_TYPES: [&str; 5] = [
+    "new input",
+    "5 min write",
+    "1 h write",
+    "cache read",
+    "output",
+];
+/// A 1 hour cache write costs this number of times the input price.
+const WRITE_1H_FACTOR: f64 = 2.0;
+const TOP_SESSIONS: usize = 10;
+const SESSION_ID_CHARS: usize = 8;
+const CHARS_PER_TOKEN: u64 = 4;
+const NOTE: &str = "Costs are list price estimates. Token counts of tool results are estimates.";
+
+/// Running sum of a group of requests.
+#[derive(Default)]
+struct Sum {
+    requests: u64,
+    priced: u64,
+    tokens: Tokens,
+    /// USD for each token type.
+    cost: [f64; 5],
+}
+
+impl Sum {
+    fn add(&mut self, request: &Request, cost: Option<[f64; 5]>) {
+        self.requests += 1;
+        self.tokens.add(request.tokens);
+        let Some(cost) = cost else {
+            return;
+        };
+        self.priced += 1;
+        for (sum, c) in self.cost.iter_mut().zip(cost) {
+            *sum += c;
+        }
+    }
+
+    fn cost_usd(&self) -> Option<f64> {
+        (self.priced > 0 || self.requests == 0).then(|| self.cost.iter().sum())
+    }
+
+    fn cache_hit_share(&self) -> f64 {
+        let read = self.tokens.0[Tokens::CACHE_READ];
+        share(read as f64, self.tokens.prompt() as f64)
+    }
+
+    fn group(&self) -> Group {
+        Group {
+            requests: self.requests,
+            tokens: self.tokens.total(),
+            cost_usd: self.cost_usd(),
+            cache_hit_share: self.cache_hit_share(),
+        }
+    }
+}
+
+fn share(part: f64, whole: f64) -> f64 {
+    if whole > 0.0 { part / whole } else { 0.0 }
+}
+
+/// USD of `tokens` for each token type.
+fn cost_by_type(price: &Price, tokens: Tokens) -> [f64; 5] {
+    let per_million = [
+        price.input,
+        price.cache_write,
+        price.input * WRITE_1H_FACTOR,
+        price.cache_read,
+        price.output,
+    ];
+    std::array::from_fn(|i| tokens.0[i] as f64 * per_million[i] / 1_000_000.0)
+}
+
+/// Computes the numbers of `records` with the list prices.
+pub fn summarize(records: &Records, prices: &Prices) -> Summary {
+    let mut all = Sum::default();
+    let mut main = Sum::default();
+    let mut subagents = Sum::default();
+    let mut models: BTreeMap<&str, Sum> = BTreeMap::new();
+    let mut sessions: BTreeMap<&str, Sum> = BTreeMap::new();
+    let mut unpriced = BTreeSet::new();
+    for request in records.requests() {
+        let cost = prices
+            .lookup(&request.model)
+            .map(|p| cost_by_type(&p.for_prompt(request.tokens.prompt()), request.tokens));
+        if cost.is_none() {
+            unpriced.insert(request.model.clone());
+        }
+        let side = if request.subagent {
+            &mut subagents
+        } else {
+            &mut main
+        };
+        for sum in [
+            &mut all,
+            side,
+            models.entry(&request.model).or_default(),
+            sessions.entry(&request.session).or_default(),
+        ] {
+            sum.add(request, cost);
+        }
+    }
+    // A session with prompts and no request is also a session.
+    for session in records.prompts.keys() {
+        sessions.entry(session).or_default();
+    }
+    let count = |keep: fn(&Request) -> bool| records.requests().filter(|r| keep(r)).count() as u64;
+    let totals = Totals {
+        sessions: sessions.len() as u64,
+        requests: all.requests,
+        user_prompts: records.prompts.values().sum(),
+        cost_usd: all.cost.iter().sum(),
+    };
+    Summary {
+        token_types: token_types(&all),
+        cache_hit_share: all.cache_hit_share(),
+        models: model_rows(models),
+        main: main.group(),
+        subagents: subagents.group(),
+        top_sessions: top_sessions(sessions, records),
+        tools: tool_rows(records),
+        totals,
+        failure_loops: records.failure_loops,
+        non_standard_speed_requests: count(|r| r.other_speed),
+        multi_iteration_requests: count(|r| r.many_iterations),
+        unpriced_models: unpriced.into_iter().collect(),
+        files_read: records.files_read,
+        unreadable_files: records.unreadable_files,
+        skipped_lines: records.skipped_lines,
+        entry_cap_reached: records.cap_reached,
+        note: NOTE,
+    }
+}
+
+fn token_types(all: &Sum) -> Vec<TokenType> {
+    let total_tokens = all.tokens.total() as f64;
+    let total_cost: f64 = all.cost.iter().sum();
+    TOKEN_TYPES
+        .iter()
+        .zip(all.tokens.0.iter().zip(all.cost))
+        .map(|(&name, (&tokens, cost_usd))| TokenType {
+            name,
+            tokens,
+            token_share: share(tokens as f64, total_tokens),
+            cost_usd,
+            cost_share: share(cost_usd, total_cost),
+        })
+        .collect()
+}
+
+/// Models, the highest cost first.
+fn model_rows(models: BTreeMap<&str, Sum>) -> Vec<ModelRow> {
+    let mut rows: Vec<ModelRow> = models
+        .into_iter()
+        .map(|(model, sum)| ModelRow {
+            model: model.to_owned(),
+            group: sum.group(),
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        let cost = |r: &ModelRow| r.group.cost_usd.unwrap_or(0.0);
+        cost(b)
+            .total_cmp(&cost(a))
+            .then(b.group.tokens.cmp(&a.group.tokens))
+    });
+    rows
+}
+
+/// The sessions with the highest cost.
+fn top_sessions(sessions: BTreeMap<&str, Sum>, records: &Records) -> Vec<SessionRow> {
+    let mut all: Vec<(&str, Sum)> = sessions.into_iter().collect();
+    all.sort_by(|(_, a), (_, b)| {
+        let cost = |s: &Sum| s.cost.iter().sum::<f64>();
+        cost(b)
+            .total_cmp(&cost(a))
+            .then(b.tokens.total().cmp(&a.tokens.total()))
+    });
+    all.into_iter()
+        .take(TOP_SESSIONS)
+        .map(|(id, sum)| SessionRow {
+            session: id.chars().take(SESSION_ID_CHARS).collect(),
+            requests: sum.requests,
+            prompts: records.prompts.get(id).copied().unwrap_or(0),
+            cost_usd: sum.cost_usd(),
+            cache_hit_share: sum.cache_hit_share(),
+            mean_prompt_tokens: sum.tokens.prompt().checked_div(sum.requests).unwrap_or(0),
+        })
+        .collect()
+}
+
+/// Tools, the largest results first.
+fn tool_rows(records: &Records) -> Vec<ToolRow> {
+    let mut tools: BTreeMap<&str, ToolRow> = BTreeMap::new();
+    for call in records.tool_uses.values().filter(|c| c.counted) {
+        tools.entry(&call.name).or_default().calls += 1;
+    }
+    // `est_result_tokens` holds characters until the loop ends.
+    for (id, result) in &records.tool_results {
+        let name = records
+            .tool_uses
+            .get(id)
+            .map_or(UNKNOWN, |c| c.name.as_str());
+        let row = tools.entry(name).or_default();
+        row.errors += u64::from(result.is_error);
+        row.est_result_tokens = row.est_result_tokens.saturating_add(result.chars);
+    }
+    let mut rows: Vec<ToolRow> = tools
+        .into_iter()
+        .map(|(name, row)| ToolRow {
+            name: name.to_owned(),
+            est_result_tokens: row.est_result_tokens / CHARS_PER_TOKEN,
+            ..row
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        b.est_result_tokens
+            .cmp(&a.est_result_tokens)
+            .then(b.calls.cmp(&a.calls))
+    });
+    rows
+}

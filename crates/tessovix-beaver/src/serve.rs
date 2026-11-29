@@ -1,0 +1,273 @@
+//! Proxy: forwards agent requests unchanged and records one profile row each. A request that
+//! names the local model goes to the engine of the user. A Claude subscription sign-in is refused.
+
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
+use axum::response::Response;
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::price::Prices;
+use crate::profile::{Api, Row, extract};
+use crate::usage::UsageTap;
+
+mod credential;
+mod guard;
+mod local;
+mod run;
+
+pub use local::{LocalBackend, LocalBackendError};
+pub use run::run;
+
+use guard::{Guard, Tapped};
+
+/// Default listen address of the proxy.
+pub const DEFAULT_LISTEN: &str = "127.0.0.1:4000";
+const ANTHROPIC_DEFAULT: &str = "https://api.anthropic.com";
+const OPENAI_DEFAULT: &str = "https://api.openai.com";
+const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
+/// Route name of a profile row that stayed on the local engine.
+const ROUTE_LOCAL: &str = "local";
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Hop-by-hop headers (RFC 9110) plus the ones Beaver sets itself.
+const DROP_HEADERS: [&str; 11] = [
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "host",
+    "content-length",
+];
+
+/// Proxy configuration.
+pub struct ServeConfig {
+    pub anthropic_base: String,
+    pub openai_base: String,
+    pub salt: String,
+    pub prices: Prices,
+    pub rows: mpsc::Sender<Row>,
+    /// Engine of the user for one model name; `None` sends each request to the provider.
+    pub local: Option<LocalBackend>,
+}
+
+impl ServeConfig {
+    /// Upstream bases from `BEAVER_ANTHROPIC_BASE` / `BEAVER_OPENAI_BASE` or the real APIs.
+    pub fn bases_from_env() -> (String, String) {
+        let get = |k: &str, d: &str| {
+            std::env::var(k)
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| d.to_owned())
+                .trim_end_matches('/')
+                .to_owned()
+        };
+        (
+            get("BEAVER_ANTHROPIC_BASE", ANTHROPIC_DEFAULT),
+            get("BEAVER_OPENAI_BASE", OPENAI_DEFAULT),
+        )
+    }
+}
+
+struct Inner {
+    cfg: ServeConfig,
+    http: reqwest::Client,
+}
+
+type AppState = Arc<Inner>;
+
+/// Builds the router.
+pub fn router(cfg: ServeConfig) -> Router {
+    let http = reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .build()
+        .unwrap_or_default();
+    let st = Arc::new(Inner { cfg, http });
+    Router::new()
+        .route("/_beaver/health", get(|| async { "ok" }))
+        .route("/v1/messages", post(messages))
+        .route("/v1/responses", post(responses))
+        .route("/v1/chat/completions", post(chat))
+        .fallback(other)
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+        .with_state(st)
+}
+
+pub(crate) fn error_response(status: StatusCode, message: &str, kind: &str) -> Response {
+    let body = json!({"error": {"message": message, "type": kind}});
+    let mut resp = Response::new(Body::from(body.to_string()));
+    *resp.status_mut() = status;
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    );
+    resp
+}
+
+async fn messages(State(st): State<AppState>, uri: Uri, h: HeaderMap, body: Bytes) -> Response {
+    forward(st, Some(Api::AnthropicMessages), Method::POST, uri, h, body).await
+}
+
+async fn responses(State(st): State<AppState>, uri: Uri, h: HeaderMap, body: Bytes) -> Response {
+    forward(st, Some(Api::OpenaiResponses), Method::POST, uri, h, body).await
+}
+
+/// Every other path/method is forwarded unprofiled (e.g. `count_tokens`, `GET /v1/models`).
+async fn other(
+    State(st): State<AppState>,
+    m: Method,
+    uri: Uri,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    forward(st, None, m, uri, h, body).await
+}
+
+async fn chat(State(st): State<AppState>, uri: Uri, h: HeaderMap, body: Bytes) -> Response {
+    forward(st, Some(Api::OpenaiChat), Method::POST, uri, h, body).await
+}
+
+fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    h.get(name)?.to_str().ok()
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn elapsed_ms(t: Instant) -> u64 {
+    u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The headers of the request that go to the provider.
+fn provider_headers(from: &HeaderMap) -> HeaderMap {
+    from.iter()
+        .filter(|(name, _)| {
+            let n = name.as_str();
+            !DROP_HEADERS.contains(&n) && n != "accept-encoding"
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+/// Forwards one request and returns the (tapped) upstream response.
+async fn forward(
+    st: AppState,
+    api: Option<Api>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    // A refused request goes nowhere, and it has no profile row.
+    if credential::refuses(&headers, &st.cfg.anthropic_base) {
+        tracing::warn!("refused a request: the sign-in is not accepted");
+        let status = StatusCode::FORBIDDEN;
+        return error_response(status, credential::REFUSAL, "permission_error");
+    }
+    let started = Instant::now();
+    // Anthropic's version header selects the upstream, whatever the route.
+    let base = if headers.contains_key("anthropic-version") {
+        &st.cfg.anthropic_base
+    } else {
+        &st.cfg.openai_base
+    };
+    let session_hdr =
+        header_str(&headers, "session_id").or_else(|| header_str(&headers, "x-session-id"));
+    let value = (api.is_some() || st.cfg.local.is_some())
+        .then(|| serde_json::from_slice::<Value>(&body).ok())
+        .flatten();
+    let features = api.map(|api| {
+        let features = value.as_ref().map(|v| extract(api, v));
+        (api, features.unwrap_or_default())
+    });
+    // The token count routes have no profile row, but they carry the prompt too.
+    let local = st.cfg.local.as_ref().and_then(|local| {
+        let model = value.as_ref()?.get("model")?.as_str()?;
+        local.target(&method, uri.path(), model)
+    });
+    let mut guard = features.map(|(api, f)| {
+        let mut guard = Guard::new(&st, api, &f, &headers, session_hdr, started);
+        if local.is_some() {
+            guard.row.route = ROUTE_LOCAL.to_owned();
+            guard.row.route_reason = "local_model".to_owned();
+        }
+        guard
+    });
+
+    let is_local = local.is_some();
+    let (url, sent) = match local {
+        Some(url) => (url, LocalBackend::headers(&headers)),
+        None => {
+            let path = uri.path_and_query().map_or(uri.path(), |pq| pq.as_str());
+            (format!("{base}{path}"), provider_headers(&headers))
+        }
+    };
+    let req = st
+        .http
+        .request(method, &url)
+        .body(body)
+        .headers(sent)
+        .header(header::ACCEPT_ENCODING, "identity");
+
+    let up = match req.send().await {
+        Ok(up) => up,
+        Err(e) => {
+            // No fallback: a request for the local model must not go to the provider.
+            let reason = if is_local {
+                "local engine unreachable"
+            } else {
+                "upstream unreachable"
+            };
+            tracing::warn!(error = %e, "{reason}");
+            if let Some(g) = &mut guard {
+                g.row.status = StatusCode::BAD_GATEWAY.as_u16();
+                g.row.error = Some("upstream_unreachable".to_owned());
+                g.finished = true;
+            }
+            return error_response(StatusCode::BAD_GATEWAY, reason, "bad_gateway");
+        }
+    };
+    if let Some(g) = &mut guard {
+        g.row.status = up.status().as_u16();
+    }
+    let sse = up
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/event-stream"));
+    if let Some(g) = &mut guard {
+        g.tap = Some(UsageTap::new(sse));
+    }
+
+    let mut resp = Response::builder().status(up.status());
+    for (name, value) in up.headers() {
+        if !DROP_HEADERS.contains(&name.as_str()) {
+            resp = resp.header(name, value);
+        }
+    }
+    let stream = Tapped {
+        inner: Box::pin(up.bytes_stream()),
+        guard,
+    };
+    resp.body(Body::from_stream(stream)).unwrap_or_else(|_| {
+        error_response(
+            StatusCode::BAD_GATEWAY,
+            "bad upstream response",
+            "bad_gateway",
+        )
+    })
+}

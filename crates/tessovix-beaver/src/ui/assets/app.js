@@ -1,0 +1,239 @@
+// The page of `beaver ui`. It reads the meter JSON and builds the tables.
+// Names in the JSON come from log files: put them in text nodes only.
+"use strict";
+
+// A tool with this share of failed calls gets a mark.
+const FREQUENT_ERROR_SHARE = 0.1;
+
+const byId = (id) => document.getElementById(id);
+const count = (n) => n.toLocaleString("en-US");
+const percent = (share) => `${(100 * share).toFixed(1)}%`;
+
+// A cost is null when no price is known.
+function money(usd) {
+  if (usd === null) return "-";
+  const digits = usd !== 0 && Math.abs(usd) < 1 ? 4 : 2;
+  return `$${usd.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}`;
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+// A bar from 0 to 1 with its value after it.
+function bar(part, label) {
+  const cell = element("td", undefined, "bar");
+  const track = element("div", undefined, "track");
+  const fill = element("i");
+  fill.setAttribute("aria-hidden", "true");
+  fill.style.setProperty("--part", String(part));
+  track.append(fill, element("span", label));
+  cell.append(track);
+  return cell;
+}
+
+// Each row is a list of cells. A cell is a text or a `td` node. The first cell names the row.
+function table(id, headers, rows) {
+  const head = element("tr");
+  for (const title of headers) {
+    const cell = element("th", title);
+    cell.scope = "col";
+    head.append(cell);
+  }
+  const body = element("tbody");
+  for (const [name, ...cells] of rows) {
+    const row = element("tr");
+    const title = element("th", name);
+    title.scope = "row";
+    row.append(title);
+    for (const cell of cells) {
+      row.append(cell instanceof Node ? cell : element("td", cell));
+    }
+    body.append(row);
+  }
+  const thead = element("thead");
+  thead.append(head);
+  byId(id).replaceChildren(thead, body);
+}
+
+function tiles(report) {
+  const totals = report.totals;
+  const items = [
+    ["Cost at list price", money(totals.cost_usd)],
+    ["Cache hit share", percent(report.cache_hit_share)],
+    ["Requests", count(totals.requests)],
+    ["Sessions", count(totals.sessions)],
+    ["User prompts", count(totals.user_prompts)],
+    ["Failure loops", count(report.failure_loops)],
+  ];
+  byId("tiles").replaceChildren(
+    ...items.map(([label, value]) => {
+      const tile = element("div");
+      tile.append(element("dt", label), element("dd", value));
+      return tile;
+    }),
+  );
+}
+
+function tokenTypes(report) {
+  table(
+    "types",
+    ["Token type", "Tokens", "Token share", "Cost", "Cost share"],
+    report.token_types.map((t) => [
+      t.name,
+      count(t.tokens),
+      percent(t.token_share),
+      money(t.cost_usd),
+      bar(t.cost_share, percent(t.cost_share)),
+    ]),
+  );
+}
+
+function models(report) {
+  const largest = Math.max(0, ...report.models.map((m) => m.cost_usd ?? 0));
+  table(
+    "models",
+    ["Model", "Requests", "Tokens", "Cache hit", "Cost"],
+    report.models.map((m) => [
+      m.model,
+      count(m.requests),
+      count(m.tokens),
+      percent(m.cache_hit_share),
+      bar(largest > 0 ? (m.cost_usd ?? 0) / largest : 0, money(m.cost_usd)),
+    ]),
+  );
+}
+
+function sources(report) {
+  const sides = [["main", report.main], ["subagents", report.subagents]];
+  table(
+    "sources",
+    ["Source", "Requests", "Tokens", "Cache hit", "Cost"],
+    sides.map(([name, g]) => [
+      name,
+      count(g.requests),
+      count(g.tokens),
+      percent(g.cache_hit_share),
+      money(g.cost_usd),
+    ]),
+  );
+}
+
+function sessions(report) {
+  table(
+    "sessions",
+    ["Session", "Requests", "Prompts", "Prompt tokens per request", "Cache hit", "Cost"],
+    report.top_sessions.map((s) => [
+      s.session,
+      count(s.requests),
+      count(s.prompts),
+      count(s.mean_prompt_tokens),
+      percent(s.cache_hit_share),
+      money(s.cost_usd),
+    ]),
+  );
+}
+
+function errorCell(tool) {
+  if (tool.calls === 0) return element("td", "-");
+  const share = tool.errors / tool.calls;
+  const often = tool.errors > 0 && share >= FREQUENT_ERROR_SHARE;
+  return element("td", often ? `⚠ ${percent(share)}` : percent(share), often ? "flag" : "");
+}
+
+function tools(report) {
+  table(
+    "tools",
+    ["Tool", "Calls", "Errors", "Error share", "Result tokens (estimate)"],
+    report.tools.map((t) => [
+      t.name,
+      count(t.calls),
+      count(t.errors),
+      errorCell(t),
+      count(t.est_result_tokens),
+    ]),
+  );
+}
+
+// The same notes as the text report of `beaver meter`.
+function notes(report) {
+  const list = [[report.note], [`Files read: ${count(report.files_read)}.`]];
+  const add = (show, text, important) => show && list.push([text, important]);
+  add(report.entry_cap_reached, "The entry limit was reached. The numbers are too low.", true);
+  add(
+    report.unreadable_files > 0,
+    `Unreadable files or directories: ${count(report.unreadable_files)}.`,
+    true,
+  );
+  add(report.skipped_lines > 0, `Skipped lines: ${count(report.skipped_lines)}.`);
+  add(
+    report.unpriced_models.length > 0,
+    `Models with no price: ${report.unpriced_models.join(", ")}.`,
+    true,
+  );
+  add(
+    report.non_standard_speed_requests > 0,
+    `Requests with a non-standard speed: ${count(report.non_standard_speed_requests)}. ` +
+      "Their price can be higher.",
+  );
+  add(
+    report.multi_iteration_requests > 0,
+    `Requests with more than 1 iteration: ${count(report.multi_iteration_requests)}. ` +
+      "The meter uses the top level counters.",
+  );
+  byId("notes").replaceChildren(
+    ...list.map(([text, important]) => element("li", text, important ? "flag" : "")),
+  );
+}
+
+function render(report) {
+  for (const part of [tiles, tokenTypes, models, sources, sessions, tools, notes]) {
+    part(report);
+  }
+}
+
+// The number of the newest request. An older reply does not change the page.
+let newest = 0;
+
+async function load() {
+  const number = ++newest;
+  const form = new FormData(byId("filter"));
+  const query = new URLSearchParams({ days: form.get("days") });
+  const project = form.get("project").trim();
+  if (project) query.set("project", project);
+
+  const status = byId("status");
+  const view = byId("report");
+  status.textContent = "Reading the logs…";
+  view.setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch(`/api/summary?${query}`);
+    const body = await response.json();
+    if (number !== newest) return;
+    if (!response.ok) throw new Error(body.error.message);
+    render(body);
+    const empty = body.totals.requests === 0 && body.totals.user_prompts === 0;
+    status.textContent = empty ? "No requests match this period and project." : "";
+    view.hidden = empty;
+  } catch (error) {
+    if (number !== newest) return;
+    status.textContent = `Cannot show the report: ${error.message}. Is "beaver ui" running?`;
+    view.hidden = true;
+  }
+  view.removeAttribute("aria-busy");
+}
+
+byId("filter").addEventListener("submit", (event) => {
+  event.preventDefault();
+  load();
+});
+byId("filter").addEventListener("change", (event) => {
+  if (event.target.name === "days") load();
+});
+load();

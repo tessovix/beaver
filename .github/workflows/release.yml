@@ -1,0 +1,76 @@
+# Builds the Beaver release archives: a Linux musl tar.gz and a Windows msvc zip, each with a
+# .sha256 file. A tag `vX.Y.Z` also makes a GitHub release. The installers on the product site
+# download these archive names.
+name: Release Beaver
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # Static CRT on Windows: the binary does not need the Visual C++ runtime.
+      RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p tessovix-beaver
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p out
+          NAME="beaver-${{ matrix.target }}.tar.gz"
+          tar czf "out/$NAME" -C "target/${{ matrix.target }}/release" beaver
+          (cd out && sha256sum "$NAME" > "$NAME.sha256")
+          cat "out/$NAME.sha256"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $name = "beaver-${{ matrix.target }}.zip"
+          $rel = "target/${{ matrix.target }}/release"
+          Compress-Archive -Path "$rel/beaver.exe","$rel/beaverw.exe" -DestinationPath "out/$name"
+          $hash = (Get-FileHash -Algorithm SHA256 "out/$name").Hash.ToLowerInvariant()
+          "$hash  $name" | Out-File -Encoding ascii -NoNewline "out/$name.sha256"
+          Get-Content "out/$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beaver-${{ matrix.target }}
+          path: out/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Beaver $GITHUB_REF_NAME"
