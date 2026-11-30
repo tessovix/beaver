@@ -17,8 +17,8 @@ struct Cli {
 enum Cmd {
     /// Run the passthrough proxy.
     Serve {
-        /// Address and port of the proxy (default: 127.0.0.1, with the port of BEAVER_PORT or
-        /// of the settings).
+        /// Address and port of the proxy (default: 127.0.0.1, or 0.0.0.0 in a container, with
+        /// the port of BEAVER_PORT or of the settings).
         #[arg(long)]
         listen: Option<String>,
         /// Profile JSONL path (default: <data dir>/profile.jsonl).

@@ -1,4 +1,4 @@
-# Format, lint, and test on Linux and Windows.
+# Format, lint, and test on Linux and Windows. Smoke test of the container setup.
 name: CI
 
 on:
@@ -11,6 +11,11 @@ on:
       - "rustfmt.toml"
       - "clippy.toml"
       - ".github/workflows/ci.yml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "compose.yaml"
+      - "compose.agents.yaml"
+      - "scripts/docker-smoke.sh"
   workflow_dispatch:
 
 permissions:
@@ -47,3 +52,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/docker-smoke.sh

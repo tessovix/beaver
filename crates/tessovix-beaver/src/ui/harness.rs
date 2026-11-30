@@ -13,6 +13,7 @@ use tokio::net::TcpListener;
 use super::manage::Manage;
 use super::{Machine, RunInfo, router};
 use crate::autostart::LoginStart;
+use crate::container::Place;
 use crate::meter::Source;
 use crate::ports::Override;
 use crate::price::Prices;
@@ -85,6 +86,8 @@ pub(super) struct Options {
     pub(super) no_api_key: bool,
     pub(super) proxy_override: Option<Override>,
     pub(super) ui_override: Option<Override>,
+    /// Container mode with these mounted directories of the home.
+    pub(super) container: Option<Vec<&'static str>>,
 }
 
 impl Rig {
@@ -111,6 +114,10 @@ impl Rig {
         *login.on.lock().unwrap() = Some(false);
         let user = home.0.to_string_lossy().into_owned();
         let key = (!options.no_api_key).then(|| "sk-ant-api03-test".to_owned());
+        let place = options.container.map_or(Place::Native, |mounted| {
+            let mounts = mounted.iter().map(|dir| home.0.join(dir)).collect();
+            Place::Container { mounts }
+        });
         let machine = Machine {
             settings_path: path,
             windows: false,
@@ -120,6 +127,7 @@ impl Rig {
                 _ => None,
             }),
             login: Box::new(FakeLogin(Arc::clone(&login))),
+            place,
         };
         let run = RunInfo {
             own_port: options.own_port,

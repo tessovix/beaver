@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use super::super::{Agent, run_with};
+use crate::container::Place;
 
 const URL: &str = "http://127.0.0.1:4000";
 
@@ -15,11 +16,12 @@ fn tmp() -> PathBuf {
 /// Runs setup with HOME set to `home` and `ANTHROPIC_API_KEY` set to `key`.
 fn go(agent: Agent, home: &Path, remove: bool, key: Option<&str>) -> Result<String> {
     let h = home.to_string_lossy().into_owned();
-    run_with(agent, URL, remove, false, &move |k| match k {
+    let env = move |k: &str| match k {
         "HOME" => Some(h.clone()),
         "ANTHROPIC_API_KEY" => key.map(str::to_owned),
         _ => None,
-    })
+    };
+    run_with(agent, URL, remove, false, &env, &Place::Native)
 }
 
 fn write_settings(home: &Path, text: &str) -> PathBuf {

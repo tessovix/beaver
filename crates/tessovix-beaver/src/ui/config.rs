@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::manage::{Failure, Manage, RunInfo, Shared, accept, blocking};
+use crate::container::NO_AUTOSTART;
 use crate::ports::{Source, effective, local_url};
 use crate::serve::healthy;
 use crate::settings::Settings;
@@ -47,8 +48,10 @@ struct Page {
 pub(super) struct View {
     settings: Settings,
     path: String,
-    /// `None` if the system gives no answer.
+    /// `None` if the system gives no answer, and in a container.
     autostart: Option<bool>,
+    /// True in container mode, which has no autostart.
+    container: bool,
     proxy: Proxy,
     ui: Page,
 }
@@ -96,16 +99,20 @@ async fn view(state: Shared, settings: Settings) -> Result<Json<View>, Failure> 
     let proxy = proxy(state.run, settings.port).await;
     let ui = page(state.run, state.ui_port, settings.ui_port);
     blocking(move || {
-        let autostart = state
-            .machine
-            .login
-            .is_enabled()
-            .inspect_err(|e| tracing::warn!(error = ?e, "cannot read the start at login"))
-            .ok();
+        let machine = &state.machine;
+        let container = machine.place.is_container();
+        let autostart = (!container)
+            .then(|| machine.login.is_enabled())
+            .and_then(|enabled| {
+                enabled
+                    .inspect_err(|e| tracing::warn!(error = ?e, "cannot read the start at login"))
+                    .ok()
+            });
         Ok(Json(View {
             settings,
-            path: state.machine.settings_path.display().to_string(),
+            path: machine.settings_path.display().to_string(),
             autostart,
+            container,
             proxy,
             ui,
         }))
@@ -159,6 +166,9 @@ pub(super) async fn autostart(
     body: Result<Json<Toggle>, JsonRejection>,
 ) -> Result<Json<Done>, Failure> {
     let toggle = accept(body)?;
+    if state.machine.place.is_container() {
+        return Err(Failure::new(StatusCode::FORBIDDEN, NO_AUTOSTART));
+    }
     let lock = state.write_lock().await;
     blocking(move || {
         let _lock = lock;

@@ -3,6 +3,7 @@
 pub mod app;
 pub mod autostart;
 pub mod browser;
+pub mod container;
 pub mod meter;
 pub mod paths;
 pub mod ports;

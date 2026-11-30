@@ -1,0 +1,6 @@
+# An allow list: the build gets only these files.
+**
+!Cargo.toml
+!Cargo.lock
+!crates/*/Cargo.toml
+!crates/*/src/**

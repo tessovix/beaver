@@ -12,7 +12,9 @@ use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
     AGENTS_JS, APP_CSS, APP_JS, INDEX_HTML, Machine, RunInfo, SETTINGS_JS, parse_listen, router,
+    shown_address,
 };
+use crate::container::Place;
 use crate::meter::Source;
 use crate::price::Prices;
 
@@ -64,7 +66,7 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         // The report routes never read the settings.
-        let machine = Machine::system(logs.0.join("settings.json"));
+        let machine = Machine::system(logs.0.join("settings.json"), Place::Native);
         let run = RunInfo {
             own_port: None,
             start_port: free_port().await,
@@ -108,8 +110,12 @@ fn assert_security_headers(response: &Response) {
 #[test]
 fn listen_address_must_be_loopback() {
     for good in ["127.0.0.1:4001", "127.0.0.1:0", "[::1]:4001"] {
-        assert!(parse_listen(good).is_ok(), "{good}");
+        for container in [false, true] {
+            assert!(parse_listen(good, container).is_ok(), "{good}");
+        }
     }
+    // Only a container can listen on all addresses.
+    assert!(parse_listen("0.0.0.0:4001", true).is_ok());
     for bad in [
         "0.0.0.0:4001",
         "[::]:4001",
@@ -119,7 +125,21 @@ fn listen_address_must_be_loopback() {
         "127.0.0.1",
         "",
     ] {
-        assert!(parse_listen(bad).is_err(), "{bad}");
+        assert!(parse_listen(bad, false).is_err(), "{bad}");
+        let container = parse_listen(bad, true);
+        assert_eq!(container.is_ok(), bad == "0.0.0.0:4001", "{bad}");
+    }
+}
+
+#[test]
+fn the_printed_address_of_all_addresses_is_local() {
+    for (listen, shown) in [
+        ("0.0.0.0:4001", "127.0.0.1:4001"),
+        ("127.0.0.1:4001", "127.0.0.1:4001"),
+        ("[::1]:4001", "[::1]:4001"),
+    ] {
+        let address = shown_address(listen.parse().unwrap());
+        assert_eq!(address.to_string(), shown);
     }
 }
 

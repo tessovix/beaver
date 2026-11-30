@@ -6,6 +6,7 @@ use anyhow::Context as _;
 use axum::Router;
 use tokio::net::TcpListener;
 
+use super::host::protect;
 use super::reload::{RELOAD_EVERY, watch_local};
 use super::{LocalSource, ServeConfig, router};
 use crate::paths::{data_dir, default_profile_path, load_or_create_salt};
@@ -13,12 +14,18 @@ use crate::price::Prices;
 use crate::profile::spawn_writer;
 
 /// Runs the proxy on `listen` until it stops. `profile` defaults to `<data dir>/profile.jsonl`.
-pub async fn run(listen: &str, profile: Option<PathBuf>, local: LocalSource) -> anyhow::Result<()> {
+/// `container` is true in container mode.
+pub async fn run(
+    listen: &str,
+    profile: Option<PathBuf>,
+    local: LocalSource,
+    container: bool,
+) -> anyhow::Result<()> {
     let app = prepare(profile, local)?;
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("cannot listen on {listen}"))?;
-    run_on(listener, app).await
+    run_on(listener, app, container).await
 }
 
 /// Opens the files of the proxy and builds its router. Call it in a Tokio runtime.
@@ -45,9 +52,11 @@ pub fn prepare(profile: Option<PathBuf>, local: LocalSource) -> anyhow::Result<R
     }))
 }
 
-/// Serves the proxy router `app` on `listener` until it stops.
-pub async fn run_on(listener: TcpListener, app: Router) -> anyhow::Result<()> {
+/// Serves the proxy router `app` on `listener` until it stops. A listener on a loopback address,
+/// and each listener in a container, accepts only a local `Host` name.
+pub async fn run_on(listener: TcpListener, app: Router, container: bool) -> anyhow::Result<()> {
     let listen = listener.local_addr().context("cannot read the address")?;
+    let app = protect(app, listen, container);
     tracing::info!(%listen, "beaver serving");
     axum::serve(listener, app).await.context("server error")
 }

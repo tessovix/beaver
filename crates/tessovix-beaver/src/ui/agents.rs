@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::manage::{Failure, Manage, Shared, accept, blocking};
-use crate::setup::{self, Agent, Plan, Status};
+use crate::setup::{self, Agent, Plan, Status, Unmanaged};
 
 #[cfg(test)]
 mod tests;
@@ -59,7 +59,7 @@ pub(super) async fn list(State(state): State<Shared>) -> Result<Json<List>, Fail
             .map(|id| View {
                 id,
                 name: id.name(),
-                status: setup::status(id, &url, machine.windows, &machine.env),
+                status: setup::status(id, &url, machine.windows, &machine.env, &machine.place),
             })
             .collect();
         Ok(Json(List { url, agents }))
@@ -71,9 +71,15 @@ pub(super) async fn list(State(state): State<Shared>) -> Result<Json<List>, Fail
 fn plan(state: &Manage, agent: Agent, remove: bool) -> Result<Plan, Failure> {
     let url = state.proxy_url()?;
     let machine = &state.machine;
-    setup::plan(agent, &url, remove, machine.windows, &machine.env).map_err(|e| {
+    let (windows, env) = (machine.windows, &machine.env);
+    setup::plan(agent, &url, remove, windows, env, &machine.place).map_err(|e| {
         tracing::warn!(error = ?e, "cannot plan the setup");
-        Failure::new(StatusCode::UNPROCESSABLE_ENTITY, e.to_string())
+        let status = if e.is::<Unmanaged>() {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::UNPROCESSABLE_ENTITY
+        };
+        Failure::new(status, e.to_string())
     })
 }
 

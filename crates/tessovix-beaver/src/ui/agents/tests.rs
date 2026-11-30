@@ -194,3 +194,40 @@ async fn an_invalid_settings_file_stops_the_agent_routes() {
     error_of(apply(&rig, "codex", false, &plan).await, 500).await;
     assert!(!rig.home.0.join(".codex").exists());
 }
+
+#[tokio::test]
+async fn in_a_container_an_agent_that_is_not_mounted_is_manual() {
+    let options = Options {
+        container: Some(vec![".codex"]),
+        ..Options::default()
+    };
+    let rig = Rig::with(options).await;
+    let (path, text) = claude(&rig);
+    let url = format!("http://127.0.0.1:{}", rig.proxy_port);
+    let manual = state(&rig, 0).await;
+    assert_eq!(manual["state"], "manual");
+    assert_eq!(manual["path"], "~/.claude/settings.json");
+    assert_eq!(manual["key"], "env.ANTHROPIC_BASE_URL");
+    assert_eq!(manual["value"], url.as_str());
+    assert!(manual["reason"].as_str().unwrap().contains("apiKeyHelper"));
+    for remove in [false, true] {
+        let body = json!({"agent": "claude-code", "remove": remove});
+        let response = rig.post("/api/agents/preview", &body).await;
+        let message = error_of(response, 403).await;
+        assert!(message.contains("On the host"), "{message}");
+        assert!(!message.contains(SECRET), "{message}");
+        // A correct confirmation does not help: the server refuses the write.
+        let plan = json!({"before": null, "after": (!remove).then_some(&url)});
+        error_of(apply(&rig, "claude-code", remove, &plan).await, 403).await;
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+    // The mounted agent works as on the host.
+    assert_eq!(state(&rig, 1).await["state"], "not_connected");
+    let plan = preview(&rig, "codex", false).await;
+    ok(apply(&rig, "codex", false, &plan).await).await;
+    assert_eq!(state(&rig, 1).await["state"], "connected");
+}

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::container::Place;
 
 const URL: &str = "http://127.0.0.1:4000";
 const SECRET: &str = "SECRET-MARKER-91c4";
@@ -38,11 +39,11 @@ impl Home {
     }
 
     fn plan(&self, agent: Agent, remove: bool) -> Result<Plan> {
-        plan(agent, URL, remove, false, &self.env())
+        plan(agent, URL, remove, false, &self.env(), &Place::Native)
     }
 
     fn status(&self, agent: Agent) -> Status {
-        status(agent, URL, false, &self.env())
+        status(agent, URL, false, &self.env(), &Place::Native)
     }
 }
 
@@ -214,7 +215,7 @@ fn an_invalid_file_or_jsonc_only_is_unavailable() {
     let status = home.status(Agent::Opencode);
     assert_eq!(status.state, State::Unavailable);
     assert!(status.reason.unwrap().contains("JSONC"));
-    let none = super::status(Agent::Codex, URL, false, &|_| None);
+    let none = super::status(Agent::Codex, URL, false, &|_| None, &Place::Native);
     assert_eq!((none.state, none.path), (State::Unavailable, None));
 }
 

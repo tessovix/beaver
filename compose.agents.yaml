@@ -1,0 +1,30 @@
+# Lets Beaver connect and remove your agents:
+#   docker compose -f compose.yaml -f compose.agents.yaml up -d
+#
+# WARNING: With this file, the container can read and change these directories. They hold the
+# sign-in files of your agents.
+#
+# CAUTION: Delete the entry of an agent that is not installed, before the first start. Docker
+# Engine does not start with a missing directory. Docker Desktop makes the directory, and root
+# can be its owner.
+services:
+  beaver:
+    volumes:
+      # Claude Code
+      - type: bind
+        source: ${BEAVER_CLAUDE_DIR:-${HOME:-${USERPROFILE}}/.claude}
+        target: /home/beaver/.claude
+        bind:
+          create_host_path: false
+      # Codex
+      - type: bind
+        source: ${BEAVER_CODEX_DIR:-${HOME:-${USERPROFILE}}/.codex}
+        target: /home/beaver/.codex
+        bind:
+          create_host_path: false
+      # opencode
+      - type: bind
+        source: ${BEAVER_OPENCODE_DIR:-${HOME:-${USERPROFILE}}/.config/opencode}
+        target: /home/beaver/.config/opencode
+        bind:
+          create_host_path: false

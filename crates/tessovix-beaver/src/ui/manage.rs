@@ -16,6 +16,7 @@ use super::guard::single;
 use super::token::Token;
 use super::{agents, config};
 use crate::autostart::{LoginStart, SystemLogin};
+use crate::container::Place;
 use crate::ports::{Override, local_url};
 use crate::serve::error_response;
 use crate::settings::Settings;
@@ -39,16 +40,19 @@ pub struct Machine {
     pub env: EnvReader,
     /// The start at login.
     pub login: Box<dyn LoginStart>,
+    /// Where the program runs. In a container, it limits the files that the page can change.
+    pub place: Place,
 }
 
 impl Machine {
-    /// This machine, with the settings file at `settings_path`.
-    pub fn system(settings_path: PathBuf) -> Self {
+    /// This machine at `place`, with the settings file at `settings_path`.
+    pub fn system(settings_path: PathBuf, place: Place) -> Self {
         Self {
             settings_path,
             windows: cfg!(windows),
             env: Box::new(|name| std::env::var(name).ok().filter(|v| !v.is_empty())),
             login: Box::new(SystemLogin),
+            place,
         }
     }
 }

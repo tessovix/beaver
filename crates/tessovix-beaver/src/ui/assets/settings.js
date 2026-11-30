@@ -25,14 +25,17 @@ function fillForm(settings) {
   form.model.value = settings.local?.model ?? "";
 }
 
-function showAutostart(on) {
+function showAutostart(on, container) {
   const box = byId("autostart");
+  byId("autostart-label").hidden = container === true;
   box.checked = on === true;
   box.disabled = on === null;
-  byId("autostart-note").textContent =
-    on === null
-      ? "The state is unknown on this system."
-      : "A change applies at the next login.";
+  let note = "A change applies at the next login.";
+  if (on === null) note = "The state is unknown on this system.";
+  if (container) {
+    note = "Beaver runs in a container. The restart policy of the container starts it again.";
+  }
+  byId("autostart-note").textContent = note;
 }
 
 // Says that a flag or a variable replaces the saved port, and shows the port in use.
@@ -47,7 +50,7 @@ function showSettings(view) {
   saved = view.settings;
   fillForm(view.settings);
   byId("settings-path").textContent = `File: ${view.path}`;
-  showAutostart(view.autostart);
+  showAutostart(view.autostart, view.container);
   const { proxy, ui } = view;
   showOverride("port-note", proxy.override, new URL(proxy.url).port);
   showOverride("ui-port-note", ui.override, ui.port);

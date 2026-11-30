@@ -38,6 +38,7 @@ impl Home {
             command.env::<&str, &Path>(name, path);
         }
         for name in [
+            "BEAVER_CONTAINER",
             "BEAVER_PORT",
             "BEAVER_UI_PORT",
             "BEAVER_LOCAL_URL",
@@ -205,6 +206,35 @@ fn a_port_below_the_limit_is_refused() {
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("BEAVER_PORT"), "{error}");
+}
+
+#[test]
+fn container_mode_outside_a_container_fails_each_command() {
+    // This test needs a machine that is not a container.
+    if Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists() {
+        return;
+    }
+    let home = Home::new();
+    for args in [
+        &["--no-open"][..],
+        &["serve"],
+        &["ui", "--no-open"],
+        &["setup", "codex"],
+        &["autostart", "off"],
+    ] {
+        let mut command = home.command();
+        command.args(args).env("BEAVER_CONTAINER", "1");
+        command.stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut child = Running(command.spawn().unwrap());
+        let error = child.0.stderr.take().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || sender.send(std::io::read_to_string(error)));
+        // A command that does not stop would listen on the network.
+        let error = receiver.recv_timeout(WAIT).unwrap().unwrap();
+        assert!(!child.0.wait().unwrap().success(), "{args:?}");
+        assert!(error.contains("BEAVER_CONTAINER"), "{args:?}: {error}");
+    }
+    assert!(!home.0.join(".codex").exists());
 }
 
 #[test]
