@@ -55,7 +55,13 @@ pub(super) fn read(path: &Path) -> Records {
     try_read(path).unwrap()
 }
 
-fn session(db: &Connection, id: &str, parent: Option<&str>, fork: Option<&str>, created: i64) {
+pub(super) fn session(
+    db: &Connection,
+    id: &str,
+    parent: Option<&str>,
+    fork: Option<&str>,
+    created: i64,
+) {
     db.execute(
         "INSERT INTO session_v2 (id, parent_id, fork_session_id, directory, time_created)
          VALUES (?1, ?2, ?3, '/work/alpha', ?4)",
@@ -64,7 +70,7 @@ fn session(db: &Connection, id: &str, parent: Option<&str>, fork: Option<&str>, 
     .unwrap();
 }
 
-fn message(db: &Connection, id: &str, session: &str, kind: &str, seq: i64, data: &str) {
+pub(super) fn message(db: &Connection, id: &str, session: &str, kind: &str, seq: i64, data: &str) {
     db.execute(
         "INSERT INTO session_message (id, session_id, type, seq, time_created, data)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

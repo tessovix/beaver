@@ -5,13 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::collect::Records;
 use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
-use crate::price::{Price, Prices};
+use crate::price::{Price, Prices, Seller};
 
 /// A 1 hour cache write costs this number of times the input price.
 const WRITE_1H_FACTOR: f64 = 2.0;
 const TOP_SESSIONS: usize = 10;
 const SESSION_ID_CHARS: usize = 8;
 const CHARS_PER_TOKEN: u64 = 4;
+/// The note for a model that a seller row names and that has no cost.
+const SELLER_NOTE: &str = "No DeepSeek API seller is known for a DeepSeek model with no price. \
+     You can set its price in prices.json.";
 
 /// The cost of one request.
 #[derive(Clone, Copy)]
@@ -24,7 +27,7 @@ enum Cost {
 
 /// A Beaver price comes first. Else the cost in the log counts.
 fn cost_of(prices: &Prices, request: &Request) -> Option<Cost> {
-    let Some(price) = prices.lookup(&request.model) else {
+    let Some(price) = prices.lookup(&request.model, request.seller) else {
         return request.recorded_cost.map(Cost::Recorded);
     };
     let price = price
@@ -111,10 +114,14 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
     let mut models: BTreeMap<&str, Sum> = BTreeMap::new();
     let mut sessions: BTreeMap<&str, Sum> = BTreeMap::new();
     let mut unpriced = BTreeSet::new();
+    let mut seller_note = None;
     for request in records.requests() {
         let cost = cost_of(prices, request);
         if cost.is_none() {
             unpriced.insert(request.model.clone());
+            if Seller::any_sells(&request.model.to_lowercase()) {
+                seller_note = Some(SELLER_NOTE);
+            }
         }
         let side = if request.subagent {
             &mut subagents
@@ -157,6 +164,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         non_standard_speed_requests: count(|r| r.other_speed),
         multi_iteration_requests: count(|r| r.many_iterations),
         unpriced_models: unpriced.into_iter().collect(),
+        seller_note,
         files_read: records.files_read,
         unreadable_files: records.unreadable_files,
         skipped_lines: records.skipped_lines,

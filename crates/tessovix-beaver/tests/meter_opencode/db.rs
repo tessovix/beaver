@@ -34,7 +34,12 @@ fn message(db: &Connection, id: &str, session: &str, kind: &str, after: i64, dat
 }
 
 fn reply(model: &str, tokens: Value, cost: f64, content: Value) -> Value {
-    json!({"model": {"id": model, "providerID": "p"}, "tokens": tokens, "cost": cost,
+    // Only the DeepSeek models come from the DeepSeek API.
+    let provider = match model.starts_with("deepseek") {
+        true => "deepseek",
+        false => "p",
+    };
+    json!({"model": {"id": model, "providerID": provider}, "tokens": tokens, "cost": cost,
         "content": content})
 }
 

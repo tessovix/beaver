@@ -221,3 +221,33 @@ fn requests_with_many_iterations_have_a_note_and_the_top_counters() {
     assert!(text.contains("more than 1 iteration: 1."), "{text}");
     assert!(!text.contains("speed"), "{text}");
 }
+
+#[test]
+fn a_deepseek_model_in_a_log_with_no_seller_has_no_price_and_a_note() {
+    let s = summary(&[assistant("s1", "m1", "deepseek-v4-pro", usage(100, 20))]);
+    assert_eq!(s.unpriced_models, ["deepseek-v4-pro"]);
+    assert_eq!(s.models[0].group.cost_usd, None);
+    let note = "No DeepSeek API seller is known for a DeepSeek model with no price. \
+                You can set its price in prices.json.";
+    assert_eq!(s.seller_note, Some(note));
+    assert!(to_text(&s).contains(&format!("NOTE: {note}\n")));
+    // A price of the user removes the note.
+    let json = r#"{"deepseek-v4-pro":{"input":1,"cache_read":1,"cache_write":1,"output":1}}"#;
+    let prices = Prices::with_overrides(json).unwrap();
+    let lines = [assistant(
+        "s1",
+        "m1",
+        "deepseek-v4-pro",
+        usage(1_000_000, 0),
+    )];
+    let s = summarize(&collect(&lines), &prices);
+    assert!(close(s.totals.cost_usd, 1.0));
+    assert_eq!(s.seller_note, None);
+}
+
+#[test]
+fn a_different_model_with_no_price_has_no_seller_note() {
+    let s = summary(&[assistant("s1", "m1", "mystery-1", usage(100, 20))]);
+    assert_eq!(s.seller_note, None);
+    assert!(!to_text(&s).contains("DeepSeek API"));
+}

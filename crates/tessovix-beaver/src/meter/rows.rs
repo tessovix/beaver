@@ -79,6 +79,9 @@ pub struct Summary {
     /// Requests with more than 1 iteration. Only their top level counters count.
     pub(super) multi_iteration_requests: u64,
     pub(super) unpriced_models: Vec<String>,
+    /// Help for a model that has no price because Beaver does not know its seller.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) seller_note: Option<&'static str>,
     pub(super) files_read: u64,
     pub(super) unreadable_files: u64,
     pub(super) skipped_lines: u64,

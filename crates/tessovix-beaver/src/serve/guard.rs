@@ -10,7 +10,8 @@ use axum::http::HeaderMap;
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 
-use super::{AppState, elapsed_ms, header_str, now_ms};
+use super::{AppState, elapsed_ms, header_str, is_anthropic, now_ms};
+use crate::price::Seller;
 use crate::profile::{Api, Features, Row, agent_from_ua};
 use crate::usage::UsageTap;
 
@@ -19,6 +20,8 @@ pub(super) struct Guard {
     pub(super) tx: mpsc::Sender<Row>,
     pub(super) st: AppState,
     pub(super) row: Row,
+    /// The seller at the upstream of this request.
+    pub(super) seller: Option<&'static Seller>,
     pub(super) started: Instant,
     pub(super) tap: Option<UsageTap>,
     pub(super) finished: bool,
@@ -70,6 +73,11 @@ impl Guard {
             tx: st.cfg.rows.clone(),
             st: Arc::clone(st),
             row,
+            seller: if is_anthropic(headers) {
+                st.anthropic_seller
+            } else {
+                st.openai_seller
+            },
             started,
             tap: None,
             finished: false,
@@ -96,7 +104,8 @@ impl Drop for Guard {
             row.cost_usd = if row.route == super::ROUTE_LOCAL {
                 Some(0.0)
             } else {
-                self.st.cfg.prices.cost(&row.model, &u, row.ts)
+                let prices = &self.st.cfg.prices;
+                prices.cost(&row.model, self.seller, &u, row.ts)
             };
             row.input_tokens = u.input_tokens;
             row.cache_read_tokens = u.cache_read_tokens;

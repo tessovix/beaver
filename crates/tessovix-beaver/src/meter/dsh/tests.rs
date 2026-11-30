@@ -8,7 +8,7 @@ use super::{newest, version};
 use crate::meter::collect::{Collector, ENTRY_CAP, Filter, Records};
 use crate::meter::tests::jsonl;
 use crate::meter::{LogFormat, summarize};
-use crate::price::Prices;
+use crate::price::{Prices, Seller};
 
 /// 2026-11-20T10:00:00Z.
 const TIME: u64 = 1_795_168_800_000;
@@ -223,4 +223,49 @@ fn the_highest_version_of_each_directory_wins() {
             "/r/c/session.jsonl.zstd",
         ])
     );
+}
+
+/// The seller of one request with `source` on a reply, or `data` on a compaction.
+fn seller_of(line: Value) -> Option<&'static Seller> {
+    let records = collect(&[&[header("session-a", json!({})), line]]);
+    records.requests().next().unwrap().seller
+}
+
+#[test]
+fn a_reply_names_its_seller_in_the_message_source() {
+    let line = |source: Value| {
+        let message = json!({"id": "m", "source": source});
+        let data = json!({"message": message, "usage": {"inputTokens": 1},
+            "provider": "deepseek-official"});
+        event("assistant/message", 1, data)
+    };
+    for id in ["deepseek", "deepseek-official"] {
+        let source = json!({"model": "deepseek-v4-pro", "provider": id});
+        assert_eq!(seller_of(line(source)), Seller::from_id(id), "{id}");
+        assert!(Seller::from_id(id).is_some(), "{id}");
+    }
+    for source in [
+        json!({"model": "deepseek-v4-pro", "provider": "alibaba-cn"}),
+        json!({"model": "deepseek-v4-pro", "provider": "openrouter"}),
+        json!({"model": "deepseek-v4-pro", "provider": 7}),
+        // The `provider` of the event data is only for a compaction.
+        json!({"model": "deepseek-v4-pro"}),
+    ] {
+        assert_eq!(seller_of(line(source.clone())), None, "{source}");
+    }
+}
+
+#[test]
+fn a_compaction_names_its_seller_in_the_data() {
+    let line = |mut data: Value| {
+        data["model"] = json!("deepseek-flash");
+        data["usage"] = json!({"inputTokens": 1});
+        event("compaction/summary", 1, data)
+    };
+    let official = Seller::from_id("deepseek-official");
+    let named = json!({"provider": "deepseek-official"});
+    assert_eq!(seller_of(line(named)), official);
+    for data in [json!({"provider": "openrouter"}), json!({})] {
+        assert_eq!(seller_of(line(data.clone())), None, "{data}");
+    }
 }

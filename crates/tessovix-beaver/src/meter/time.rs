@@ -4,7 +4,7 @@
 const SECONDS_END: usize = 19;
 
 /// Unix milliseconds of an RFC 3339 UTC time (`Z` or `+00:00`). `None` for all other text.
-pub(super) fn parse_utc_ms(text: &str) -> Option<u64> {
+pub(crate) fn parse_utc_ms(text: &str) -> Option<u64> {
     let head = text.get(..SECONDS_END)?.as_bytes();
     let separators = [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')];
     if separators.iter().any(|&(i, c)| head[i] != c) {
@@ -54,7 +54,7 @@ fn days_from_civil(year: u64, month: u64, day: u64) -> u64 {
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` of Unix seconds.
-pub(super) fn format_utc(seconds: u64) -> String {
+pub(crate) fn format_utc(seconds: u64) -> String {
     let (year, month, day) = civil_from_days(seconds / 86_400);
     let rest = seconds % 86_400;
     let (hour, minute, second) = (rest / 3600, rest / 60 % 60, rest % 60);

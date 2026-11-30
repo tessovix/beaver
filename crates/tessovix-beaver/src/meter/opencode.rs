@@ -8,6 +8,8 @@ mod data;
 #[cfg(test)]
 mod guard_tests;
 #[cfg(test)]
+mod seller_tests;
+#[cfg(test)]
 mod tests;
 
 use std::io;

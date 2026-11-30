@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::super::parse::{Request, Tokens, ToolResult, clean_name, recorded_cost, text_chars};
+use crate::price::Seller;
 
 /// One tool call of a message.
 #[derive(Debug)]
@@ -36,12 +37,14 @@ pub(super) fn request(message: &Value, session: &str, subagent: bool) -> Option<
     if tokens.total() == 0 && recorded_cost.is_none() {
         return None;
     }
-    let model = message.get("model").and_then(|m| text(m, "id"));
+    let model = message.get("model");
+    let seller = model.and_then(|m| text(m, "providerID"));
     Some(Request {
         ts_ms: 0,
         recorded_cost,
         session: clean_name(Some(session)),
-        model: clean_name(model),
+        model: clean_name(model.and_then(|m| text(m, "id"))),
+        seller: seller.and_then(Seller::from_id),
         subagent,
         tokens,
         other_speed: false,

@@ -1,12 +1,26 @@
-//! DeepSeek rows, exact names and peak hours.
+//! DeepSeek rows, exact names, peak hours and holidays.
 
-use crate::price::Prices;
+use crate::meter::time::{format_utc, parse_utc_ms};
+use crate::price::{Prices, Seller};
 use crate::usage::Usage;
 
 /// 2026-11-30T00:00:00Z, a Monday.
 const MONDAY: u64 = 1_795_996_800_000;
 const HOUR: u64 = 3_600_000;
 const MINUTE: u64 = 60_000;
+
+fn deepseek() -> Option<&'static Seller> {
+    Seller::from_id("deepseek")
+}
+
+/// The input price of `deepseek-v4-pro` at the DeepSeek API at 02:00 UTC of `date`.
+fn at_two(date: &str) -> f64 {
+    let at = parse_utc_ms(&format!("{date}T02:00:00Z")).unwrap();
+    let row = Prices::default()
+        .lookup("deepseek-v4-pro", deepseek())
+        .unwrap();
+    row.at_time(at).input
+}
 
 #[test]
 fn deepseek_rows_have_the_off_peak_list_prices() {
@@ -19,7 +33,7 @@ fn deepseek_rows_have_the_off_peak_list_prices() {
     ];
     let p = Prices::default();
     for (model, want) in rows {
-        let got = p.lookup(model).unwrap().at_time(MONDAY);
+        let got = p.lookup(model, deepseek()).unwrap().at_time(MONDAY);
         let got = [got.input, got.cache_read, got.cache_write, got.output];
         assert_eq!(got, want, "{model}");
     }
@@ -35,7 +49,7 @@ fn a_deepseek_key_matches_only_the_full_model_name() {
         "accounts/x/models/deepseek-flash",
         "deepseek",
     ] {
-        assert_eq!(p.lookup(model), None, "{model}");
+        assert_eq!(p.lookup(model, deepseek()), None, "{model}");
     }
 }
 
@@ -43,7 +57,8 @@ fn a_deepseek_key_matches_only_the_full_model_name() {
 fn deepseek_costs_two_times_more_in_the_peak_hours_of_a_weekday() {
     let input = |at: u64| {
         let row = Prices::default();
-        row.lookup("deepseek-v4-pro").unwrap().at_time(at).input
+        let row = row.lookup("deepseek-v4-pro", deepseek()).unwrap();
+        row.at_time(at).input
     };
     for (at, want) in [
         (HOUR - MINUTE, 0.66),
@@ -75,7 +90,8 @@ fn deepseek_costs_two_times_more_in_the_peak_hours_of_a_weekday() {
 fn each_price_doubles_in_a_peak_hour_and_other_models_keep_their_price() {
     let p = Prices::default();
     let peak = MONDAY + 2 * HOUR;
-    let flash = p.lookup("deepseek-v4-flash").unwrap().at_time(peak);
+    let flash = p.lookup("deepseek-v4-flash", deepseek()).unwrap();
+    let flash = flash.at_time(peak);
     let got = [
         flash.input,
         flash.cache_read,
@@ -83,7 +99,7 @@ fn each_price_doubles_in_a_peak_hour_and_other_models_keep_their_price() {
         flash.output,
     ];
     assert_eq!(got, [0.30, 0.006, 0.30, 1.20]);
-    let sonnet = *p.lookup("claude-sonnet-5-5").unwrap();
+    let sonnet = p.lookup("claude-sonnet-5-5", None).unwrap();
     assert_eq!(sonnet.at_time(peak), sonnet);
 }
 
@@ -94,16 +110,82 @@ fn the_proxy_cost_uses_the_time_of_the_request() {
         output_tokens: Some(1_000_000),
         ..Usage::default()
     };
-    let cost = |at| Prices::default().cost("deepseek-v4-pro", &u, at).unwrap();
+    let cost = |at| {
+        let prices = Prices::default();
+        prices.cost("deepseek-v4-pro", deepseek(), &u, at).unwrap()
+    };
     assert!((cost(MONDAY) - 2.64).abs() < 1e-9);
     assert!((cost(MONDAY + HOUR) - 5.28).abs() < 1e-9);
 }
 
 #[test]
-fn an_override_of_a_deepseek_row_has_no_peak_price() {
-    let json = r#"{"deepseek-v4-pro":{"input":7,"cache_read":1,"cache_write":1,"output":1}}"#;
-    let p = Prices::with_overrides(json).unwrap();
-    let row = p.lookup("deepseek-v4-pro").unwrap();
-    assert_eq!(row.at_time(MONDAY + HOUR).input, 7.0);
-    assert_eq!(p.lookup("deepseek/deepseek-v4-pro"), None);
+fn a_holiday_is_off_peak_and_the_next_normal_weekday_is_in_peak() {
+    // Thursday 2026-10-01 is a holiday. Thursday 2026-10-08 is not.
+    assert_eq!(at_two("2026-10-01"), 0.66);
+    assert_eq!(at_two("2026-10-08"), 1.32);
+}
+
+#[test]
+fn the_first_and_the_last_holiday_of_each_list_are_off_peak() {
+    for (holiday, next) in [
+        ("2026-01-01", "2026-01-05"),
+        ("2026-10-07", "2026-10-08"),
+        ("2027-01-01", "2027-01-04"),
+        ("2027-10-07", "2027-10-08"),
+    ] {
+        assert_eq!(at_two(holiday), 0.66, "{holiday}");
+        assert_eq!(at_two(next), 1.32, "{next}");
+    }
+    // The whole UTC day is off-peak, also in the second window and at its limits.
+    let row = Prices::default()
+        .lookup("deepseek-v4-pro", deepseek())
+        .unwrap();
+    for time in ["01:00:00", "03:59:59", "06:00:00", "09:59:59"] {
+        let at = parse_utc_ms(&format!("2026-10-07T{time}Z")).unwrap();
+        assert_eq!(row.at_time(at).input, 0.66, "{time}");
+    }
+}
+
+#[test]
+fn only_the_listed_weekdays_of_2026_and_2027_are_off_peak() {
+    let listed = "\
+        2026: 01-01 01-02 02-16 02-17 02-18 02-19 02-20 02-23 04-06 05-01 05-04 05-05 06-19 \
+        09-25 10-01 10-02 10-05 10-06 10-07 \
+        2027: 01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15 \
+        10-01 10-04 10-05 10-06 10-07";
+    let mut year = "";
+    let mut want = Vec::new();
+    for word in listed.split_whitespace() {
+        match word.strip_suffix(':') {
+            Some(next) => year = next,
+            None => want.push(format!("{year}-{word}")),
+        }
+    }
+    let first = parse_utc_ms("2026-01-01T00:00:00Z").unwrap() / 1000;
+    let mut off_peak = Vec::new();
+    // 730 days: 2026 and 2027.
+    for day in 0..730 {
+        let date = format_utc(first + day * 86_400)[..10].to_owned();
+        let weekday = (first / 86_400 + day + 3) % 7;
+        if weekday < 5 && at_two(&date) == 0.66 {
+            off_peak.push(date);
+        }
+    }
+    assert_eq!(off_peak, want);
+}
+
+#[test]
+fn a_working_weekend_stays_off_peak() {
+    // Saturdays that are working days in China.
+    for date in ["2026-02-14", "2026-10-10"] {
+        assert_eq!(at_two(date), 0.66, "{date}");
+    }
+}
+
+#[test]
+fn a_year_with_no_list_has_no_holiday() {
+    // A Wednesday and a Monday on the national day of China.
+    for date in ["2025-10-01", "2028-10-02"] {
+        assert_eq!(at_two(date), 1.32, "{date}");
+    }
 }

@@ -1,5 +1,5 @@
-//! Per-model price table (USD per million tokens), matched by model-name substring. A DeepSeek
-//! row matches only the full model name.
+//! Per-model price table (USD per million tokens), matched by model-name substring. Some rows
+//! belong to one seller ([`Seller`]): they apply only at that seller, to the full model name.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,6 +9,9 @@ use serde::Deserialize;
 use crate::usage::Usage;
 
 mod peak;
+mod seller;
+
+pub use seller::Seller;
 
 /// File name of the optional override table inside the data dir.
 pub const PRICES_FILE: &str = "prices.json";
@@ -23,10 +26,9 @@ pub struct Price {
     /// Higher prices for a long prompt. `None`: one price for each length.
     #[serde(default)]
     pub long_prompt: Option<LongPrompt>,
-    /// True if each price is 2 times higher in the DeepSeek peak hours. Only a built-in row
-    /// can have it.
+    /// The peak hours of the seller. Only a row of a seller can have them.
     #[serde(skip)]
-    pub peak_hours: bool,
+    peak: Option<&'static peak::PeakHours>,
 }
 
 /// The higher price tier of a model that has a price by prompt length.
@@ -44,13 +46,9 @@ pub struct LongPrompt {
 impl Price {
     /// The prices of one request at the time `ts_ms` (Unix milliseconds).
     pub fn at_time(&self, ts_ms: u64) -> Self {
-        let factor = if self.peak_hours && peak::is_peak(ts_ms) {
-            peak::FACTOR
-        } else {
-            1.0
-        };
+        let factor = self.peak.map_or(1.0, |peak| peak.factor_at(ts_ms));
         Self {
-            peak_hours: false,
+            peak: None,
             ..self.scaled(factor, factor)
         }
     }
@@ -168,8 +166,8 @@ const GPT_SIZES: [&str; 3] = ["-mini", "-nano", "-pro"];
 /// True if `model` holds `key`. A GPT key does not match where the name continues with a longer
 /// version number (`gpt-5.7` is not `gpt-5`) or with a size that the key does not have.
 fn matches(model: &str, key: &str) -> bool {
-    // Other providers and variants of a DeepSeek model have other prices.
-    if peak::ROWS.iter().any(|(name, _)| *name == key) {
+    // Variants of a model that a seller row names have other prices.
+    if Seller::any_sells(key) {
         return model == key;
     }
     if !key.starts_with("gpt-") {
@@ -183,7 +181,7 @@ fn matches(model: &str, key: &str) -> bool {
     })
 }
 
-/// Price table; the longest matching substring wins.
+/// Price table for each seller, with the prices of the user; the longest matching key wins.
 #[derive(Debug, Clone)]
 pub struct Prices {
     entries: BTreeMap<String, Price>,
@@ -191,18 +189,16 @@ pub struct Prices {
 
 impl Default for Prices {
     fn default() -> Self {
-        let plain = DEFAULTS.iter().map(|row| (row, false));
-        let deepseek = peak::ROWS.iter().map(|row| (row, true));
-        let entries = plain
-            .chain(deepseek)
-            .map(|((k, [i, r, w, o]), peak_hours)| {
+        let entries = DEFAULTS
+            .iter()
+            .map(|(k, [i, r, w, o])| {
                 let p = Price {
                     input: *i,
                     cache_read: *r,
                     cache_write: *w,
                     output: *o,
                     long_prompt: default_long_prompt(k),
-                    peak_hours,
+                    peak: None,
                 };
                 ((*k).to_owned(), p)
             })
@@ -232,20 +228,33 @@ impl Prices {
         })
     }
 
-    /// Price of `model` (longest matching key), `None` for unknown models.
-    pub fn lookup(&self, model: &str) -> Option<&Price> {
+    /// Price of `model` at `seller` (longest matching key), `None` for unknown models. A `seller`
+    /// of `None` is a seller that Beaver does not know.
+    pub fn lookup(&self, model: &str, seller: Option<&'static Seller>) -> Option<Price> {
         let model = model.to_lowercase();
+        // A price of the user replaces the row of the seller with the same name.
+        let own = seller
+            .and_then(|seller| seller.row(&model))
+            .filter(|(name, _)| !self.entries.contains_key(*name));
         self.entries
             .iter()
             .filter(|(k, _)| matches(&model, k))
+            .map(|(k, p)| (k.as_str(), *p))
+            .chain(own)
             .max_by_key(|(k, _)| k.len())
             .map(|(_, p)| p)
     }
 
-    /// Cost in USD of a request at the time `ts_ms` (Unix milliseconds); `None` for an unknown
-    /// model or when no usage was observed.
-    pub fn cost(&self, model: &str, u: &Usage, ts_ms: u64) -> Option<f64> {
-        let p = self.lookup(model)?;
+    /// Cost in USD of a request to `seller` at the time `ts_ms` (Unix milliseconds); `None` for
+    /// an unknown model or when no usage was observed.
+    pub fn cost(
+        &self,
+        model: &str,
+        seller: Option<&'static Seller>,
+        u: &Usage,
+        ts_ms: u64,
+    ) -> Option<f64> {
+        let p = self.lookup(model, seller)?;
         if u.input_tokens.is_none()
             && u.cache_read_tokens.is_none()
             && u.cache_write_tokens.is_none()

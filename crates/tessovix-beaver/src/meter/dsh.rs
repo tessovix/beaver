@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::parse::{
     BadLine, Body, Entry, Prompt, Request, Tokens, ToolResult, UNKNOWN, clean_name, text_chars,
 };
+use crate::price::Seller;
 
 #[cfg(test)]
 mod tests;
@@ -124,14 +125,16 @@ impl DshFile {
         self.header.as_ref().is_some_and(|h| h.subagent)
     }
 
-    fn request(&self, model: Option<&str>, usage: &Value) -> Option<Request> {
+    /// `origin` holds the `model` and the `provider` of the request.
+    fn request(&self, origin: &Value, usage: &Value) -> Option<Request> {
         usage.as_object()?;
         let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
         Some(Request {
             ts_ms: 0,
             recorded_cost: None,
             session: self.session(),
-            model: clean_name(model),
+            model: clean_name(text(origin, "model")),
+            seller: text(origin, "provider").and_then(Seller::from_id),
             subagent: self.subagent(),
             // The input excludes the cache. The output includes the reasoning tokens.
             tokens: Tokens([
@@ -150,8 +153,8 @@ impl DshFile {
     fn reply(&self, data: &Value) -> Option<Body> {
         let message = data.get("message")?;
         let id = text(message, "id")?;
-        let model = message.get("source").and_then(|s| text(s, "model"));
-        let request = self.request(model, data.get("usage")?)?;
+        let source = message.get("source").unwrap_or(&Value::Null);
+        let request = self.request(source, data.get("usage")?)?;
         Some(Body::Assistant {
             request: Some(((id.to_owned(), String::new()), request)),
             tool_uses: Vec::new(),
@@ -160,8 +163,7 @@ impl DshFile {
 
     /// A compaction with usage: one request. A fork copies the time and the sequence number.
     fn compaction(&self, line: &Value, data: &Value) -> Result<Option<Body>, BadLine> {
-        let model = text(data, "model");
-        let Some(request) = data.get("usage").and_then(|u| self.request(model, u)) else {
+        let Some(request) = data.get("usage").and_then(|u| self.request(data, u)) else {
             return Ok(None);
         };
         let number = |key: &str| line.get(key).and_then(Value::as_u64).ok_or(BadLine);
