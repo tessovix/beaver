@@ -18,7 +18,7 @@ mod render;
 mod rows;
 mod source;
 mod summary;
-mod time;
+pub(crate) mod time;
 
 #[cfg(test)]
 mod summary_tests;

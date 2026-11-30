@@ -13,7 +13,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
-use crate::price::Prices;
+use crate::price::{Prices, Seller};
 use crate::profile::{Api, Row, extract};
 use crate::usage::UsageTap;
 
@@ -24,6 +24,8 @@ mod host;
 mod local;
 mod reload;
 mod run;
+#[cfg(test)]
+mod seller_tests;
 
 pub use health::healthy;
 pub use local::{LocalBackend, LocalBackendError};
@@ -87,17 +89,34 @@ impl ServeConfig {
 struct Inner {
     cfg: ServeConfig,
     http: reqwest::Client,
+    /// The seller at `anthropic_base`.
+    anthropic_seller: Option<&'static Seller>,
+    /// The seller at `openai_base`.
+    openai_seller: Option<&'static Seller>,
 }
 
 type AppState = Arc<Inner>;
 
-/// Builds the router.
-pub fn router(cfg: ServeConfig) -> Router {
+/// Anthropic's version header selects the upstream, whatever the route.
+fn is_anthropic(headers: &HeaderMap) -> bool {
+    headers.contains_key("anthropic-version")
+}
+
+fn state(cfg: ServeConfig) -> AppState {
     let http = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .build()
         .unwrap_or_default();
-    let st = Arc::new(Inner { cfg, http });
+    Arc::new(Inner {
+        http,
+        anthropic_seller: Seller::from_base_url(&cfg.anthropic_base),
+        openai_seller: Seller::from_base_url(&cfg.openai_base),
+        cfg,
+    })
+}
+
+/// Builds the router.
+pub fn router(cfg: ServeConfig) -> Router {
     Router::new()
         .route(health::HEALTH_PATH, get(|| async { "ok" }))
         .route("/v1/messages", post(messages))
@@ -105,7 +124,7 @@ pub fn router(cfg: ServeConfig) -> Router {
         .route("/v1/chat/completions", post(chat))
         .fallback(other)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
-        .with_state(st)
+        .with_state(state(cfg))
 }
 
 pub(crate) fn error_response(status: StatusCode, message: &str, kind: &str) -> Response {
@@ -183,8 +202,7 @@ async fn forward(
         return error_response(status, credential::REFUSAL, "permission_error");
     }
     let started = Instant::now();
-    // Anthropic's version header selects the upstream, whatever the route.
-    let base = if headers.contains_key("anthropic-version") {
+    let base = if is_anthropic(&headers) {
         &st.cfg.anthropic_base
     } else {
         &st.cfg.openai_base

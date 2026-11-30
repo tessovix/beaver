@@ -83,8 +83,8 @@ These rules apply to all agents:
 - The output has model names, tool names, and 8 characters of each session id: the first 8 for
   Claude Code, the last 8 for the other agents.
 - Costs are list price estimates. `prices.json` in the Beaver data directory changes the prices.
-- OpenCode and Command Code can record a cost. Beaver uses it only for a model that has no Beaver
-  price. This cost has no split by token type.
+- OpenCode and Command Code can record a cost. Beaver uses it only for a request that has no
+  Beaver price. This cost has no split by token type.
 - Token counts of tool results are estimates.
 - The OpenCode reader is checked on real logs of version 2.2.6.
 - The DeepSeek Harness reader is checked on test data, and on real logs that have no model reply.
@@ -92,15 +92,37 @@ These rules apply to all agents:
 
 ### DeepSeek prices
 
-- The table has the off-peak list prices of `deepseek-flash`, `deepseek-v4-flash`,
-  `deepseek-v4-flash-vision-exp`, and `deepseek-v4-pro`.
+A price and its peak hours belong to the seller of a model. Other sellers can sell the same model
+names at other prices.
+
+- The table has the off-peak list prices of the DeepSeek API for `deepseek-flash`,
+  `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`, and `deepseek-v4-pro`. The model name must
+  be equal to one of these names.
+- Beaver uses these prices only if it knows that the DeepSeek API is the seller:
+
+| Source | Beaver knows the seller if |
+|---|---|
+| OpenCode | The provider id of the model is `deepseek` or `deepseek-official` |
+| DeepSeek Harness | The provider is `deepseek` or `deepseek-official` |
+| Proxy report | The upstream address of the request has the host `api.deepseek.com` |
+| Claude Code, Codex, Command Code | Never: Beaver reads no seller from these logs |
+
+- For each other request, Beaver does not use these prices. The meter then uses the cost in the
+  log, if one exists. Else the model has no price.
 - Each price is 2 times higher from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday.
-- **NOTE:** DeepSeek uses off-peak prices on Chinese public holidays. Beaver does not know these
-  days, so it can show a cost that is too high.
-- A price applies only to a model name that is equal to one of these names. Beaver does not look at
-  the provider name.
-- A `prices.json` entry for one of these names replaces the price. It has no peak price.
-- The proxy report uses the same prices, with the time of each request.
+- Chinese public holidays are off-peak. Weekends are off-peak, also the weekends that are working
+  days in China.
+- **NOTE:** Beaver has the holidays of 2026 and 2027. In a different year, it knows no holiday, so
+  it can show a cost that is too high.
+- The proxy report uses the time of each request. `BEAVER_ANTHROPIC_BASE` and
+  `BEAVER_OPENAI_BASE` set the upstream addresses.
+- A `prices.json` entry with one of these names replaces the price at each seller, also at the
+  DeepSeek API. It has no peak price. Use the prices of your seller. For example, with invented
+  prices:
+
+```json
+{"deepseek-v4-pro": {"input": 1.0, "cache_read": 0.1, "cache_write": 1.0, "output": 2.0}}
+```
 
 ### Claude Code logs
 

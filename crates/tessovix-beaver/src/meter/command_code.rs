@@ -119,6 +119,7 @@ fn request(line: &Value, session: &str) -> Option<Request> {
         recorded_cost: recorded_cost(usage.get("costUsd")),
         session: session.to_owned(),
         model: clean_name(text(line, "model")),
+        seller: None,
         subagent: false,
         tokens: Tokens([
             new,

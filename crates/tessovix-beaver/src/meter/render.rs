@@ -187,6 +187,9 @@ fn footer(out: &mut String, s: &Summary) {
         let names = s.unpriced_models.join(", ");
         let _ = writeln!(out, "models with no price: {names}");
     }
+    if let Some(note) = s.seller_note {
+        let _ = writeln!(out, "NOTE: {note}");
+    }
     if s.entry_cap_reached {
         let _ = writeln!(
             out,

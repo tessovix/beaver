@@ -127,6 +127,7 @@ impl CodexFile {
             recorded_cost: None,
             session: self.session(),
             model: self.model.as_deref().unwrap_or(UNKNOWN).to_owned(),
+            seller: None,
             subagent: self.subagent(),
             tokens,
             other_speed: false,

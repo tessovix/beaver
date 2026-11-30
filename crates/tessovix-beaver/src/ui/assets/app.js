@@ -238,6 +238,7 @@ function notes(report) {
     `Models with no price: ${report.unpriced_models.join(", ")}.`,
     true,
   );
+  add(report.seller_note, report.seller_note);
   add(
     report.non_standard_speed_requests > 0,
     `Requests with a non-standard speed: ${count(report.non_standard_speed_requests)}. ` +

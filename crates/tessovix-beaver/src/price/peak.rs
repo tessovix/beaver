@@ -1,30 +1,45 @@
-//! The DeepSeek rows and their peak hours (api-docs.deepseek.com/quick_start/pricing, checked
-//! on 2026-11-30).
+//! The peak hours of a seller.
+
+use std::ops::Range;
+
+use crate::meter::time::format_utc;
 
 #[cfg(test)]
 mod tests;
 
-/// Off-peak prices: input, cache read, cache write, output. The page gives no cache write price,
-/// so the row has the input price.
-pub(super) const ROWS: [(&str, [f64; 4]); 4] = [
-    ("deepseek-flash", [0.15, 0.003, 0.15, 0.60]),
-    ("deepseek-v4-flash", [0.15, 0.003, 0.15, 0.60]),
-    ("deepseek-v4-flash-vision-exp", [0.15, 0.003, 0.15, 0.60]),
-    ("deepseek-v4-pro", [0.66, 0.022, 0.66, 1.98]),
-];
-
-/// A peak price is this number of times the off-peak price.
-pub(super) const FACTOR: f64 = 2.0;
-
 const HOUR_MS: u64 = 3_600_000;
 const DAY_MS: u64 = 24 * HOUR_MS;
 
-/// True from 01:00 to 04:00 and from 06:00 to 10:00 UTC (start included, end excluded), Monday
-/// to Friday. The page makes Chinese public holidays off-peak. Beaver does not know these days,
-/// so it can show a cost that is too high for them.
-pub(super) fn is_peak(ts_ms: u64) -> bool {
-    // 1970-01-01 was a Thursday. Day 0 of this count is a Monday.
-    let weekday = (ts_ms / DAY_MS + 3) % 7;
-    let hour = ts_ms % DAY_MS / HOUR_MS;
-    weekday < 5 && ((1..4).contains(&hour) || (6..10).contains(&hour))
+/// The hours in which a seller has higher prices.
+#[derive(Debug, PartialEq)]
+pub(super) struct PeakHours {
+    /// UTC hours: start included, end excluded.
+    pub(super) windows: &'static [Range<u64>],
+    /// The days that have peak hours. Monday is 0.
+    pub(super) days: &'static [u64],
+    /// A peak price is this number of times the off-peak price.
+    pub(super) factor: f64,
+    /// UTC dates (`YYYY-MM-DD`) with no peak hours.
+    pub(super) holidays: &'static [&'static str],
+}
+
+impl PeakHours {
+    /// The factor on each price at the time `ts_ms` (Unix milliseconds).
+    pub(super) fn factor_at(&self, ts_ms: u64) -> f64 {
+        // 1970-01-01 was a Thursday. Day 0 of this count is a Monday.
+        let weekday = (ts_ms / DAY_MS + 3) % 7;
+        let hour = ts_ms % DAY_MS / HOUR_MS;
+        let in_hours =
+            self.days.contains(&weekday) && self.windows.iter().any(|w| w.contains(&hour));
+        if in_hours && !self.is_holiday(ts_ms) {
+            self.factor
+        } else {
+            1.0
+        }
+    }
+
+    fn is_holiday(&self, ts_ms: u64) -> bool {
+        let time = format_utc(ts_ms / 1000);
+        self.holidays.iter().any(|date| time.starts_with(date))
+    }
 }

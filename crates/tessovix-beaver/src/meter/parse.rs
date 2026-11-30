@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::quota::Quota;
 use super::time::parse_utc_ms;
+use crate::price::Seller;
 
 /// Longest session id, model name or tool name that the meter keeps.
 const MAX_NAME_CHARS: usize = 128;
@@ -66,6 +67,8 @@ pub(super) struct Request {
     pub(super) recorded_cost: Option<f64>,
     pub(super) session: String,
     pub(super) model: String,
+    /// The seller of the model. `None`: the log names no seller that Beaver knows.
+    pub(super) seller: Option<&'static Seller>,
     pub(super) subagent: bool,
     pub(super) tokens: Tokens,
     /// `usage.speed` has a value that is not "standard".
@@ -202,6 +205,7 @@ fn request(message: &Value, session: &str, subagent: bool) -> Option<(String, Re
         recorded_cost: None,
         session: session.to_owned(),
         model: clean_name(model),
+        seller: None,
         subagent,
         tokens: Tokens::from_usage(usage),
         other_speed: usage

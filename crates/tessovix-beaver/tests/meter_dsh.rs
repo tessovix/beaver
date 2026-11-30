@@ -49,7 +49,7 @@ fn event(kind: &str, seq: u64, time: u64, data: Value) -> Value {
 
 fn reply(seq: u64, time: u64, id: &str, model: &str, usage: Value) -> Value {
     let data = json!({"message": {"id": id, "content": SECRET,
-        "source": {"model": model, "provider": "deepseek"}}, "usage": usage});
+        "source": {"model": model, "provider": "deepseek-official"}}, "usage": usage});
     event("assistant/message", seq, time, data)
 }
 
@@ -65,8 +65,8 @@ fn shared() -> Vec<Value> {
     let call = json!({"callId": "c1", "name": "bash", "arguments": SECRET});
     let result = json!({"message": {"toolCallId": "c1", "isError": true,
         "content": [{"type": "text", "text": SECRET}]}});
-    let compaction = json!({"model": "deepseek-flash", "summary": SECRET,
-        "usage": {"inputTokens": MILLION, "outputTokens": 0}});
+    let compaction = json!({"model": "deepseek-flash", "provider": "deepseek-official",
+        "summary": SECRET, "usage": {"inputTokens": MILLION, "outputTokens": 0}});
     vec![
         user(1, "u1"),
         reply(2, OFF_PEAK, "m1", "deepseek-v4-pro", usage),
