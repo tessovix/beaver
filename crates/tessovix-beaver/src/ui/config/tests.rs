@@ -44,6 +44,7 @@ async fn get_shows_the_settings_and_a_stopped_proxy() {
     );
     assert_eq!(view["path"], rig.settings_file().to_str().unwrap());
     assert_eq!(view["autostart"], false);
+    assert_eq!(view["container"], false);
     assert_eq!(view["proxy"], proxy(rig.proxy_port, "stopped", false));
 }
 
@@ -222,4 +223,22 @@ async fn a_saved_port_must_not_meet_an_override_port() {
         .post("/api/settings", &json!({"port": 5001, "ui_port": 5998}))
         .await)
     .await;
+}
+
+#[tokio::test]
+async fn a_container_has_no_autostart() {
+    let options = Options {
+        container: Some(Vec::new()),
+        ..Options::default()
+    };
+    let rig = Rig::with(options).await;
+    let view = ok(rig.get("/api/settings").await).await;
+    assert_eq!(view["container"], true);
+    assert_eq!(view["autostart"], Value::Null);
+    for on in [true, false] {
+        let response = rig.post("/api/autostart", &json!({"on": on})).await;
+        let message = error_of(response, 403).await;
+        assert!(message.contains("restart policy"), "{message}");
+    }
+    assert!(rig.login.calls.lock().unwrap().is_empty());
 }

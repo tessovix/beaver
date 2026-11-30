@@ -6,14 +6,15 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, anyhow, bail};
 use tokio::net::TcpListener;
 
+use crate::autostart;
+use crate::container::{NO_AUTOSTART, Place};
 use crate::meter::{self, Source};
 use crate::paths::{config_dir, data_dir};
-use crate::ports::{
-    self, Override, PROXY_PORT_VAR, UI_PORT_VAR, effective, local_listen, local_url,
-};
+use crate::ports::{self, Override, PROXY_PORT_VAR, UI_PORT_VAR, effective, local_url};
 use crate::price::Prices;
 use crate::serve::{self, LocalBackend, LocalSource};
 use crate::settings::{Settings, settings_path};
+use crate::setup::{self, Agent};
 use crate::ui::{self, Machine, RunInfo};
 
 #[cfg(test)]
@@ -47,7 +48,7 @@ fn port_override(flag: Option<u16>, var: &'static str) -> Result<Option<Override
 
 /// The proxy URL for the agents: `url`, else the URL of the port in `BEAVER_PORT`, else of the
 /// port in the settings.
-pub fn setup_url(url: Option<String>) -> Result<String> {
+fn setup_url(url: Option<String>) -> Result<String> {
     if let Some(url) = url {
         return Ok(url);
     }
@@ -56,6 +57,21 @@ pub fn setup_url(url: Option<String>) -> Result<String> {
         None => load_settings(&settings_file()?)?.port,
     };
     Ok(local_url(port))
+}
+
+/// `setup`: connects or removes an agent, and returns a message for the user. In a container,
+/// it changes only a file in a mounted directory.
+pub fn setup_agent(agent: Agent, url: Option<String>, remove: bool) -> Result<String> {
+    let place = Place::detect()?;
+    setup::run(agent, &setup_url(url)?, remove, &place)
+}
+
+/// `autostart`: turns the start at login on or off. A container refuses it.
+pub fn set_autostart(on: bool) -> Result<String> {
+    if Place::detect()?.is_container() {
+        bail!(NO_AUTOSTART);
+    }
+    autostart::set(on)
 }
 
 /// The local model of the proxy: the flags fix it; without flags, the settings file gives it.
@@ -70,22 +86,23 @@ fn local_source(url: Option<String>, model: Option<String>) -> Result<LocalSourc
 }
 
 /// `serve`: runs the proxy alone. The address is `listen`, else the port of `BEAVER_PORT`, else
-/// the port of the settings.
+/// the port of the settings. That port is on `127.0.0.1`, or on `0.0.0.0` in a container.
 pub async fn serve(
     listen: Option<String>,
     profile: Option<PathBuf>,
     local_url: Option<String>,
     local_model: Option<String>,
 ) -> Result<()> {
+    let place = Place::detect()?;
     let local = local_source(local_url, local_model)?;
     let listen = match listen {
         Some(listen) => listen,
-        None => local_listen(match port_override(None, PROXY_PORT_VAR)? {
+        None => place.listen(match port_override(None, PROXY_PORT_VAR)? {
             Some(over) => over.port,
             None => load_settings(&settings_file()?)?.port,
         }),
     };
-    serve::run(&listen, profile, local).await
+    serve::run(&listen, profile, local, place.is_container()).await
 }
 
 /// The log directories of the page. With none, the report is empty and the page still works.
@@ -97,13 +114,14 @@ fn page_source() -> Source {
 /// `beaver ui`: runs the web page alone. The address is `listen`, else the port of
 /// `BEAVER_UI_PORT`, else the port of the settings.
 pub async fn page(listen: Option<String>, browser: bool) -> Result<()> {
+    let place = Place::detect()?;
     let path = settings_file()?;
     // The page starts also with a file that is not valid, so that the user can replace it.
     let settings = Settings::load(&path).unwrap_or_default();
     let proxy_override = port_override(None, PROXY_PORT_VAR)?;
     let (listener, ui_override) = match listen {
         Some(listen) => {
-            let listener = ui::bind(&listen, "--listen").await?;
+            let listener = ui::bind(&listen, "--listen", &place).await?;
             let port = listener
                 .local_addr()
                 .context("cannot read the address")?
@@ -112,8 +130,8 @@ pub async fn page(listen: Option<String>, browser: bool) -> Result<()> {
         }
         None => {
             let over = port_override(None, UI_PORT_VAR)?;
-            let listen = local_listen(effective(over, settings.ui_port));
-            (ui::bind(&listen, "--listen").await?, over)
+            let listen = place.listen(effective(over, settings.ui_port));
+            (ui::bind(&listen, "--listen", &place).await?, over)
         }
     };
     let run = RunInfo {
@@ -122,7 +140,9 @@ pub async fn page(listen: Option<String>, browser: bool) -> Result<()> {
         proxy_override,
         ui_override,
     };
-    let machine = Machine::system(path);
+    // A container has no browser.
+    let browser = browser && !place.is_container();
+    let machine = Machine::system(path, place);
     ui::serve(listener, browser, page_source(), machine, run).await
 }
 
@@ -134,22 +154,24 @@ enum Port {
     Beaver,
 }
 
-async fn claim(port: u16) -> Result<Port> {
-    let error = match TcpListener::bind(("127.0.0.1", port)).await {
+async fn claim(port: u16, place: &Place) -> Result<Port> {
+    let listen = place.listen(port);
+    let error = match TcpListener::bind(&listen).await {
         Ok(listener) => return Ok(Port::Free(listener)),
         Err(error) => error,
     };
     if error.kind() == io::ErrorKind::AddrInUse && serve::healthy(port).await {
         return Ok(Port::Beaver);
     }
-    Err(error).with_context(|| {
-        format!("cannot listen on 127.0.0.1:{port}: stop the program that uses the port")
-    })
+    Err(error)
+        .with_context(|| format!("cannot listen on {listen}: stop the program that uses the port"))
 }
 
 /// `beaver`: runs the proxy and the web page. The program stops when one of them stops. `port`
 /// and `ui_port` are the flags of the command line.
 pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Result<()> {
+    let place = Place::detect()?;
+    let container = place.is_container();
     let path = settings_file()?;
     let settings = load_settings(&path)?;
     let proxy_override = port_override(port, PROXY_PORT_VAR)?;
@@ -161,18 +183,21 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
     }
     let env = |name: &str| std::env::var(name).ok();
     let local = local_source(env(URL_VAR), env(MODEL_VAR))?;
-    let proxy = match claim(port).await? {
+    let proxy = match claim(port, &place).await? {
         Port::Free(listener) => Some((listener, serve::prepare(None, local)?)),
         Port::Beaver => None,
     };
-    let page = ui::bind(&local_listen(ui_port), "--ui-port").await?;
+    let page = ui::bind(&place.listen(ui_port), "--ui-port", &place).await?;
     let run = RunInfo {
         own_port: proxy.is_some().then_some(port),
         start_port: port,
         proxy_override,
         ui_override,
     };
-    let page = ui::serve(page, browser, page_source(), Machine::system(path), run);
+    // A container has no browser.
+    let browser = browser && !container;
+    let machine = Machine::system(path, place);
+    let page = ui::serve(page, browser, page_source(), machine, run);
     let Some((listener, router)) = proxy else {
         println!(
             "A Beaver proxy already runs on port {port}. This process starts only the web page."
@@ -180,7 +205,7 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
         return page.await;
     };
     tokio::select! {
-        result = serve::run_on(listener, router) => result,
+        result = serve::run_on(listener, router, container) => result,
         result = page => result,
     }
 }

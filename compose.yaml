@@ -1,0 +1,40 @@
+# Runs the Beaver proxy and web page: `docker compose up -d`. See the Docker section of README.md.
+# The container cannot change the files of your agents. Add compose.agents.yaml to permit that.
+services:
+  beaver:
+    build: .
+    # Linux: set BEAVER_UID and BEAVER_GID to your user, so that you own the files.
+    user: "${BEAVER_UID:-1000}:${BEAVER_GID:-1000}"
+    # WARNING: Keep `127.0.0.1:`. Without it, the network can reach the proxy and the report.
+    # Each port is the same inside and outside of the container.
+    ports:
+      - "127.0.0.1:${BEAVER_PORT:-4000}:${BEAVER_PORT:-4000}"
+      - "127.0.0.1:${BEAVER_UI_PORT:-4001}:${BEAVER_UI_PORT:-4001}"
+    environment:
+      BEAVER_PORT: "${BEAVER_PORT:-4000}"
+      BEAVER_UI_PORT: "${BEAVER_UI_PORT:-4001}"
+    volumes:
+      - beaver-config:/home/beaver/.config/beaver
+      - beaver-data:/home/beaver/.local/share/beaver
+      # The session logs of Claude Code, for the report.
+      - type: bind
+        source: ${BEAVER_CLAUDE_DIR:-${HOME:-${USERPROFILE}}/.claude}/projects
+        target: /home/beaver/.claude/projects
+        read_only: true
+        bind:
+          create_host_path: false
+    # A local engine on the host has the name host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    # A small first process passes the stop signal to Beaver.
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+
+volumes:
+  beaver-config:
+  beaver-data:

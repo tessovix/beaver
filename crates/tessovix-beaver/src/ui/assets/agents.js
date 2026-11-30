@@ -6,7 +6,10 @@ const STATE_TEXT = {
   not_connected: "Not connected",
   other: "The key has a different value",
   unavailable: "Unavailable",
+  manual: "Change this file on the host",
 };
+const MANUAL_TEXT =
+  "Beaver in a container cannot change this file. On the host, set this key to this value.";
 
 // The change on the page that waits for Confirm.
 let pending = null;
@@ -40,14 +43,19 @@ function agentButton(agent, label, remove, enabled) {
 function agentCard(agent) {
   const card = element("section", undefined, "card");
   const list = element("dl", undefined, "facts");
+  const manual = agent.state === "manual";
   const rows = [
     ["State", STATE_TEXT[agent.state]],
     ["File", agent.path ?? "-"],
     ["Key", agent.key],
-    ["Value", agent.value ?? "none"],
+    [manual ? "Value to set" : "Value", agent.value ?? "none"],
   ];
-  if (agent.reason) rows.push(["Reason", agent.reason]);
+  if (agent.reason) rows.push([manual ? "Note" : "Reason", agent.reason]);
   facts(list, rows);
+  if (manual) {
+    card.append(element("h3", agent.name), list, element("p", MANUAL_TEXT));
+    return card;
+  }
   const usable = agent.state !== "unavailable";
   const actions = element("div", undefined, "actions");
   actions.append(

@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::container::Place;
 
 const URL: &str = "http://127.0.0.1:4000";
 
@@ -13,11 +14,18 @@ fn tmp() -> PathBuf {
 /// Runs setup with HOME (and CODEX_HOME / XDG unset) set to `home`, and with an API key.
 fn go(agent: Agent, home: &Path, remove: bool) -> Result<String> {
     let h = home.to_string_lossy().into_owned();
-    run_with(agent, URL, remove, false, &move |k| match k {
-        "HOME" => Some(h.clone()),
-        "ANTHROPIC_API_KEY" => Some("sk-ant-api03-test".to_owned()),
-        _ => None,
-    })
+    run_with(
+        agent,
+        URL,
+        remove,
+        false,
+        &move |k| match k {
+            "HOME" => Some(h.clone()),
+            "ANTHROPIC_API_KEY" => Some("sk-ant-api03-test".to_owned()),
+            _ => None,
+        },
+        &Place::Native,
+    )
 }
 
 fn read_json(p: &Path) -> Value {

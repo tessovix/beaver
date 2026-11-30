@@ -11,7 +11,7 @@ use tessovix_beaver::ports::MIN_PORT;
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::report::Report;
 use tessovix_beaver::setup::Agent;
-use tessovix_beaver::{app, autostart, meter, setup};
+use tessovix_beaver::{app, meter};
 
 #[derive(Parser)]
 #[command(
@@ -40,8 +40,8 @@ struct Cli {
 enum Cmd {
     /// Run the passthrough proxy.
     Serve {
-        /// Address and port of the proxy (default: 127.0.0.1, with the port of BEAVER_PORT or
-        /// of the settings).
+        /// Address and port of the proxy (default: 127.0.0.1, or 0.0.0.0 in a container, with
+        /// the port of BEAVER_PORT or of the settings).
         #[arg(long)]
         listen: Option<String>,
         /// Profile JSONL path (default: <data dir>/profile.jsonl).
@@ -79,8 +79,8 @@ enum Cmd {
     },
     /// Open the local web page without the proxy.
     Ui {
-        /// Loopback address and port of the page (default: 127.0.0.1, with the port of
-        /// BEAVER_UI_PORT or of the settings).
+        /// Loopback address and port of the page (default: 127.0.0.1, or 0.0.0.0 in a
+        /// container, with the port of BEAVER_UI_PORT or of the settings).
         #[arg(long)]
         listen: Option<String>,
         /// Do not open the browser.
@@ -193,12 +193,11 @@ fn meter_cmd(days: u32, project: Option<String>, dir: Option<PathBuf>, json: boo
 }
 
 fn setup_cmd(agent: Agent, remove: bool, url: Option<String>) -> Result<()> {
-    let url = app::setup_url(url)?;
-    println!("{}", setup::run(agent, &url, remove)?);
+    println!("{}", app::setup_agent(agent, url, remove)?);
     Ok(())
 }
 
 fn autostart_cmd(action: Toggle) -> Result<()> {
-    println!("{}", autostart::set(matches!(action, Toggle::On))?);
+    println!("{}", app::set_autostart(matches!(action, Toggle::On))?);
     Ok(())
 }

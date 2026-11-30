@@ -15,20 +15,26 @@ async fn a_free_port_is_taken() {
     let first = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = first.local_addr().unwrap().port();
     drop(first);
-    assert!(matches!(claim(port).await.unwrap(), Port::Free(_)));
+    assert!(matches!(
+        claim(port, &Place::Native).await.unwrap(),
+        Port::Free(_)
+    ));
 }
 
 #[tokio::test]
 async fn a_port_with_a_beaver_proxy_is_not_an_error() {
     let health = Router::new().route("/_beaver/health", get(|| async { "ok" }));
     let port = occupy(health).await;
-    assert!(matches!(claim(port).await.unwrap(), Port::Beaver));
+    assert!(matches!(
+        claim(port, &Place::Native).await.unwrap(),
+        Port::Beaver
+    ));
 }
 
 #[tokio::test]
 async fn a_port_with_a_different_server_is_an_error() {
     let port = occupy(Router::new()).await;
-    let error = claim(port).await.unwrap_err().to_string();
+    let error = claim(port, &Place::Native).await.unwrap_err().to_string();
     assert!(error.contains(&port.to_string()), "{error}");
 }
 

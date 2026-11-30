@@ -34,6 +34,9 @@ port. `--listen ADDR` selects a full address. It sends each request to the provi
 sign-in.
 
 - `beaver serve` returns 403 for such a sign-in. It sends the request nowhere.
+- On a loopback address, the proxy accepts only the host names `127.0.0.1`, `[::1]`, and
+  `localhost`. It returns 403 for a different `Host` name. This stops DNS rebinding. With
+  `--listen` on a different address, the proxy accepts each name.
 - `beaver setup claude-code` needs `ANTHROPIC_API_KEY` (environment, or `env` in the settings
   file) or `apiKeyHelper` in the settings file. Without one, it writes nothing.
 - `beaver setup claude-code --remove` always works without a key.
@@ -193,6 +196,72 @@ flowchart LR
 - Tool calls depend on the model. The two Qwen2.5-Coder models that we tested returned tool calls
   as text, so an agent could not run its tools.
 - llama-server skips Responses tools whose type is not `function`.
+
+## Docker
+
+The container runs the proxy and the web page. Your machine reaches them on `127.0.0.1` only.
+
+```bash
+docker compose up -d
+docker compose logs beaver
+```
+
+The second command shows the address of the page, with the token of this run. Open that address in
+your browser. Each new start of the container makes a new token.
+
+**WARNING:** With `docker run -p`, always write `127.0.0.1:` before the port, as in
+`-p 127.0.0.1:4000:4000`. Without it, the network can reach the proxy and the report.
+
+**WARNING:** Use Docker Engine 28 or later on Linux. With an older release, hosts on the same
+local network can reach a port that is published on `127.0.0.1`.
+
+**WARNING:** Do not connect other containers to the network of Beaver. Such a container can use
+the proxy and read the report.
+
+| Variable | Meaning |
+|---|---|
+| `BEAVER_UID`, `BEAVER_GID` | User and group of the container (default 1000) |
+| `BEAVER_PORT` | Proxy port, the same inside and outside (default 4000) |
+| `BEAVER_UI_PORT` | Web page port, the same inside and outside (default 4001) |
+| `BEAVER_CLAUDE_DIR` | Claude Code directory on your machine (default `~/.claude`) |
+| `BEAVER_CODEX_DIR` | Codex directory (default `~/.codex`), only with `compose.agents.yaml` |
+| `BEAVER_OPENCODE_DIR` | opencode directory (default `~/.config/opencode`), same condition |
+
+- On Linux, set your user before you start, so that you own the files:
+  `export BEAVER_UID=$(id -u) BEAVER_GID=$(id -g)`. If you change the user later, remove the
+  volumes with `docker compose down -v`. This deletes the Beaver settings and request rows.
+- The report reads the `projects` directory in the Claude Code directory, read-only. If you do
+  not use Claude Code, set `BEAVER_CLAUDE_DIR` to a directory that has an empty `projects`
+  directory.
+- **CAUTION:** Make sure that each mounted directory exists before you start. Docker Engine does
+  not start with a missing directory. Docker Desktop makes the directory, and root can be its
+  owner.
+- On Windows, Compose uses `USERPROFILE` when `HOME` is not set.
+- The ports come from the two variables. A saved port in the Settings view has no effect.
+- The restart policy of the container starts Beaver again. `beaver autostart` is not available.
+
+**Agents.** By default, the container cannot change the files of your agents. The Agents view
+shows the file, the key, and the value to set on your machine. To use the Connect and Remove
+buttons, start with the second file:
+
+```bash
+docker compose -f compose.yaml -f compose.agents.yaml up -d
+```
+
+- **WARNING:** The container can then read and change the directories of your agents. They hold
+  the sign-in files of the agents.
+- **CAUTION:** Before the first start, delete the entry in `compose.agents.yaml` of each agent
+  that is not installed. See the caution about directories above.
+- To connect Claude Code, set `apiKeyHelper`, or `ANTHROPIC_API_KEY` in `env`, in its
+  `settings.json`. The container does not see the environment variables of your machine.
+
+**Local engine.** Your machine has the name `host.docker.internal` in the container. For example,
+set the engine address `http://host.docker.internal:8081` on the Settings view. On Linux, the
+engine must listen on an address that the container reaches, not only on `127.0.0.1`. Do not open
+the engine to your network.
+
+Container mode uses `BEAVER_CONTAINER=1`, which the image sets. Beaver then listens on all
+addresses of the container. The variable fails the start on a machine that is not a container.
 
 ## Development
 

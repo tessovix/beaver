@@ -8,6 +8,8 @@ use anyhow::{Context, Result, anyhow};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
+use crate::container::Place;
+
 const BACKUP_SUFFIX: &str = "beaver-bak";
 const CODEX_KEY: &str = "openai_base_url";
 const CLAUDE_PATH: [&str; 2] = ["env", "ANTHROPIC_BASE_URL"];
@@ -146,20 +148,30 @@ fn read_optional(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Applies or removes the setting for `agent` and returns a message for the user.
-pub fn run(agent: Agent, url: &str, remove: bool) -> Result<String> {
-    run_with(agent, url, remove, cfg!(windows), &non_empty_env)
+/// Applies or removes the setting for `agent` and returns a message for the user. `place` says
+/// which files Beaver may edit.
+pub fn run(agent: Agent, url: &str, remove: bool, place: &Place) -> Result<String> {
+    run_with(agent, url, remove, cfg!(windows), &non_empty_env, place)
 }
 
-fn run_with(agent: Agent, url: &str, remove: bool, windows: bool, env: Env) -> Result<String> {
-    apply(&plan(agent, url, remove, windows, env)?)
+fn run_with(
+    agent: Agent,
+    url: &str,
+    remove: bool,
+    windows: bool,
+    env: Env,
+    place: &Place,
+) -> Result<String> {
+    apply(&plan(agent, url, remove, windows, env, place)?)
 }
 
 mod api_key;
 mod edit;
+mod manual;
 mod plan;
 
 pub use edit::{edit_json, edit_toml};
+pub use manual::Unmanaged;
 pub use plan::{Plan, State, Status, apply, plan, status};
 
 #[cfg(test)]

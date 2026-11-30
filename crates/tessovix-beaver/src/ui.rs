@@ -1,9 +1,10 @@
 //! The local web page of Beaver: the meter report, the agents, and the settings.
 //!
-//! The server listens on a loopback address only. Each request needs a local `Host` header, so
-//! that another web page cannot reach it with DNS rebinding. It sends no CORS header. A `POST`
-//! needs the origin of this page. The routes that read or change the setup need a token that is
-//! new for each run. The page and its files are in the program.
+//! The server listens on a loopback address only. In container mode, it can also listen on
+//! `0.0.0.0`: the container publishes the port on a loopback address of the host. Each request
+//! needs a local `Host` header, so that another web page cannot reach it with DNS rebinding. It
+//! sends no CORS header. A `POST` needs the origin of this page. The routes that read or change
+//! the setup need a token that is new for each run. The page and its files are in the program.
 
 mod agents;
 mod api;
@@ -29,6 +30,7 @@ use axum::routing::get;
 use tokio::net::TcpListener;
 
 use crate::browser::open_browser;
+use crate::container::Place;
 use crate::meter::Source;
 use crate::serve::error_response;
 use manage::Manage;
@@ -44,9 +46,10 @@ const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
 ///
-/// Fails if `listen` is not a loopback address, or if the port is not free.
-pub async fn bind(listen: &str, flag: &str) -> Result<TcpListener> {
-    let addr = parse_listen(listen)?;
+/// Fails if `listen` is not a loopback address (in a container, `0.0.0.0` is also permitted), or
+/// if the port is not free.
+pub async fn bind(listen: &str, flag: &str, place: &Place) -> Result<TcpListener> {
+    let addr = parse_listen(listen, place.is_container())?;
     TcpListener::bind(addr)
         .await
         .with_context(|| format!("cannot listen on {addr}: select another port with {flag}"))
@@ -64,7 +67,8 @@ pub async fn serve(
     let addr = listener.local_addr().context("cannot read the address")?;
     let manage = Arc::new(Manage::new(machine, run, addr.port()));
     // The fragment stays in the browser: it is not part of a request.
-    let url = format!("http://{addr}/#token={}", manage.token.reveal());
+    let shown = shown_address(addr);
+    let url = format!("http://{shown}/#token={}", manage.token.reveal());
     println!("Beaver UI: {url}");
     match run.own_port {
         Some(port) => {
@@ -81,8 +85,18 @@ pub async fn serve(
         .context("server error")
 }
 
-/// Accepts `127.0.0.1` and `[::1]` only. These are the addresses that the `Host` check allows.
-fn parse_listen(listen: &str) -> Result<SocketAddr> {
+/// The address that the user opens. A listener on all addresses is open at `127.0.0.1`.
+fn shown_address(addr: SocketAddr) -> SocketAddr {
+    if addr.ip().is_unspecified() {
+        SocketAddr::new(Ipv4Addr::LOCALHOST.into(), addr.port())
+    } else {
+        addr
+    }
+}
+
+/// Accepts `127.0.0.1` and `[::1]`, which are the addresses that the `Host` check allows. In a
+/// container, it also accepts `0.0.0.0`.
+fn parse_listen(listen: &str, container: bool) -> Result<SocketAddr> {
     let addr: SocketAddr = listen
         .parse()
         .with_context(|| format!("not an address with a port: {listen}"))?;
@@ -90,7 +104,8 @@ fn parse_listen(listen: &str) -> Result<SocketAddr> {
         IpAddr::V4(Ipv4Addr::LOCALHOST),
         IpAddr::V6(Ipv6Addr::LOCALHOST),
     ];
-    if !local.contains(&addr.ip()) {
+    let all = container && addr.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+    if !local.contains(&addr.ip()) && !all {
         bail!("the web page listens only on 127.0.0.1 or [::1], not on {listen}");
     }
     Ok(addr)

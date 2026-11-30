@@ -20,6 +20,7 @@ use crate::usage::UsageTap;
 mod credential;
 mod guard;
 mod health;
+mod host;
 mod local;
 mod reload;
 mod run;
