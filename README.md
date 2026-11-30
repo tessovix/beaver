@@ -421,6 +421,9 @@ scripts/check.sh
 
 See `CONTRIBUTING.md` for changes and `SECURITY.md` for security reports.
 
-## License
+## License and terms
 
 Apache-2.0. See `LICENSE` and `NOTICE`.
+
+Read the [terms of use](TERMS.md) before you use Beaver. They tell you your responsibilities for
+accounts, keys, data, and the law.
