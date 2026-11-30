@@ -27,8 +27,11 @@ pub struct Price {
 pub struct LongPrompt {
     /// A request pays the higher prices when its prompt has more tokens than this.
     pub above_tokens: u64,
-    /// Factor on each of the four prices.
+    /// Factor on each price.
     pub factor: f64,
+    /// A different factor on the output price. `None`: `factor`.
+    #[serde(default)]
+    pub output_factor: Option<f64>,
 }
 
 impl Price {
@@ -44,7 +47,7 @@ impl Price {
             input: self.input * long.factor,
             cache_read: self.cache_read * long.factor,
             cache_write: self.cache_write * long.factor,
-            output: self.output * long.factor,
+            output: self.output * long.output_factor.unwrap_or(long.factor),
             long_prompt: None,
         }
     }
@@ -53,26 +56,100 @@ impl Price {
 // Defaults are list prices (input, cache_read, cache_write, output); override any of them in
 // `prices.json`. Claude 5.x rows checked against Anthropic's pricing page on 2026-11-20
 // (cache_write = 5-minute write; the Haiku 5.5 row is the tier up to 100k prompt tokens). The
-// generic rows cover older models; GPT rows are still unchecked.
-const DEFAULTS: [(&str, [f64; 4]); 8] = [
+// generic rows cover older models. GPT rows checked against developers.openai.com on 2026-11-30
+// (cache_write = 30-minute write; where the page shows no cached or write price, the row has the
+// input price).
+const DEFAULTS: [(&str, [f64; 4]); 30] = [
     ("opus-5", [4.0, 0.20, 5.0, 20.0]),
     ("sonnet-5", [2.0, 0.10, 2.5, 10.0]),
     ("haiku-5", [0.10, 0.01, 0.125, 0.50]),
     ("opus", [5.0, 0.50, 6.25, 25.0]),
     ("sonnet", [3.0, 0.30, 3.75, 15.0]),
     ("haiku", [1.0, 0.10, 1.25, 5.0]),
-    ("gpt-5-mini", [0.25, 0.025, 0.0, 2.0]),
-    ("gpt-5", [1.25, 0.125, 0.0, 10.0]),
+    ("gpt-6.2-astra", [8.0, 0.40, 10.0, 40.0]),
+    ("gpt-6.2-sol", [2.0, 0.10, 2.5, 10.0]),
+    ("gpt-6.1-sol", [2.0, 0.10, 2.5, 10.0]),
+    ("gpt-6.1-terra", [1.0, 0.05, 1.25, 5.0]),
+    ("gpt-6-astra", [10.0, 1.0, 12.5, 50.0]),
+    ("gpt-6-sol", [2.0, 0.20, 2.5, 10.0]),
+    ("gpt-6-luna", [0.10, 0.01, 0.125, 0.50]),
+    // A promotion price until 2026-11-30.
+    ("gpt-5.6-sol", [4.0, 0.40, 5.0, 20.0]),
+    ("gpt-5.6-terra", [2.0, 0.20, 2.5, 12.0]),
+    ("gpt-5.6-luna", [0.20, 0.02, 0.25, 1.20]),
+    ("gpt-5.5", [5.0, 0.50, 5.0, 30.0]),
+    ("gpt-5.5-pro", [30.0, 30.0, 30.0, 180.0]),
+    ("gpt-5.4", [2.5, 0.25, 2.5, 15.0]),
+    ("gpt-5.4-pro", [30.0, 30.0, 30.0, 180.0]),
+    ("gpt-5.4-mini", [0.75, 0.075, 0.75, 4.5]),
+    ("gpt-5.4-nano", [0.20, 0.02, 0.20, 1.25]),
+    ("gpt-5.3-codex", [1.75, 0.175, 1.75, 14.0]),
+    ("gpt-5.2", [1.75, 0.175, 1.75, 14.0]),
+    ("gpt-5.2-pro", [21.0, 21.0, 21.0, 168.0]),
+    ("gpt-5.1", [1.25, 0.125, 1.25, 10.0]),
+    ("gpt-5", [1.25, 0.125, 1.25, 10.0]),
+    ("gpt-5-mini", [0.25, 0.025, 0.25, 2.0]),
+    ("gpt-5-nano", [0.05, 0.005, 0.05, 0.40]),
+    ("gpt-5-pro", [15.0, 15.0, 15.0, 120.0]),
 ];
 
-/// The one row with a price by prompt length (checked on 2026-11-29).
-const LONG_PROMPT: (&str, LongPrompt) = (
+/// The Claude row with a price by prompt length (checked on 2026-11-29).
+const HAIKU_LONG: (&str, LongPrompt) = (
     "haiku-5",
     LongPrompt {
         above_tokens: 100_000,
         factor: 5.0,
+        output_factor: None,
     },
 );
+
+/// The long prompt tier of the GPT rows in [`GPT_LONG_ROWS`] (checked on 2026-11-30).
+const GPT_LONG: LongPrompt = LongPrompt {
+    above_tokens: 272_000,
+    factor: 2.0,
+    output_factor: Some(1.5),
+};
+
+const GPT_LONG_ROWS: [&str; 14] = [
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.5",
+    "gpt-5.5-pro",
+    "gpt-5.4",
+    "gpt-5.4-pro",
+];
+
+fn default_long_prompt(key: &str) -> Option<LongPrompt> {
+    if key == HAIKU_LONG.0 {
+        return Some(HAIKU_LONG.1);
+    }
+    GPT_LONG_ROWS.contains(&key).then_some(GPT_LONG)
+}
+
+/// Name parts of a GPT model that has its own price.
+const GPT_SIZES: [&str; 3] = ["-mini", "-nano", "-pro"];
+
+/// True if `model` holds `key`. A GPT key does not match where the name continues with a longer
+/// version number (`gpt-5.7` is not `gpt-5`) or with a size that the key does not have.
+fn matches(model: &str, key: &str) -> bool {
+    if !key.starts_with("gpt-") {
+        return model.contains(key);
+    }
+    model.match_indices(key).any(|(at, _)| {
+        let rest = &model[at + key.len()..];
+        let version = rest.strip_prefix('.').unwrap_or(rest);
+        let longer_version = version.starts_with(|c: char| c.is_ascii_digit());
+        !longer_version && !GPT_SIZES.iter().any(|size| rest.contains(size))
+    })
+}
 
 /// Price table; the longest matching substring wins.
 #[derive(Debug, Clone)]
@@ -90,7 +167,7 @@ impl Default for Prices {
                     cache_read: *r,
                     cache_write: *w,
                     output: *o,
-                    long_prompt: (*k == LONG_PROMPT.0).then_some(LONG_PROMPT.1),
+                    long_prompt: default_long_prompt(k),
                 };
                 ((*k).to_owned(), p)
             })
@@ -125,7 +202,7 @@ impl Prices {
         let model = model.to_lowercase();
         self.entries
             .iter()
-            .filter(|(k, _)| model.contains(k.as_str()))
+            .filter(|(k, _)| matches(&model, k))
             .max_by_key(|(k, _)| k.len())
             .map(|(_, p)| p)
     }
@@ -155,99 +232,4 @@ impl Prices {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn longest_substring_wins() {
-        let p = Prices::default();
-        assert_eq!(p.lookup("gpt-5-mini-2025").map(|x| x.input), Some(0.25));
-        assert_eq!(p.lookup("gpt-5.1-codex").map(|x| x.input), Some(1.25));
-        assert_eq!(p.lookup("claude-opus-4-5").map(|x| x.output), Some(25.0));
-        assert_eq!(p.lookup("claude-opus-5-5").map(|x| x.output), Some(20.0));
-        assert_eq!(
-            p.lookup("claude-sonnet-5-5").map(|x| x.cache_read),
-            Some(0.10)
-        );
-    }
-
-    #[test]
-    fn unknown_model_is_none() {
-        let u = Usage {
-            input_tokens: Some(10),
-            ..Usage::default()
-        };
-        assert_eq!(Prices::default().cost("llama-3", &u), None);
-    }
-
-    #[test]
-    fn cost_sums_all_buckets() {
-        let u = Usage {
-            input_tokens: Some(1_000_000),
-            cache_read_tokens: Some(1_000_000),
-            cache_write_tokens: Some(1_000_000),
-            output_tokens: Some(1_000_000),
-            error: None,
-        };
-        let c = Prices::default().cost("claude-sonnet-4", &u).unwrap();
-        assert!((c - (3.0 + 0.3 + 3.75 + 15.0)).abs() < 1e-9);
-        assert_eq!(Prices::default().cost("sonnet", &Usage::default()), None);
-    }
-
-    #[test]
-    fn haiku_5_costs_five_times_more_above_100k_prompt_tokens() {
-        // The prompt is new input + cache read + cache write. Output does not count.
-        let usage = |input| Usage {
-            input_tokens: Some(input),
-            cache_read_tokens: Some(60_000),
-            cache_write_tokens: Some(20_000),
-            output_tokens: Some(1_000_000),
-            error: None,
-        };
-        let cost = |u: Usage| Prices::default().cost("claude-haiku-5-5", &u).unwrap();
-        let at_limit = (20_000.0 * 0.10 + 60_000.0 * 0.01 + 20_000.0 * 0.125) / 1e6 + 0.50;
-        assert!((cost(usage(20_000)) - at_limit).abs() < 1e-9);
-        let above = (20_001.0 * 0.50 + 60_000.0 * 0.05 + 20_000.0 * 0.625) / 1e6 + 2.50;
-        assert!((cost(usage(20_001)) - above).abs() < 1e-9);
-    }
-
-    #[test]
-    fn other_models_and_plain_overrides_have_one_price() {
-        let p = Prices::default();
-        let sonnet = *p.lookup("claude-sonnet-5-5").unwrap();
-        assert_eq!(sonnet.for_prompt(900_000), sonnet);
-        let json = r#"{"haiku-5":{"input":1,"cache_read":1,"cache_write":1,"output":1}}"#;
-        let p = Prices::with_overrides(json).unwrap();
-        let haiku = *p.lookup("claude-haiku-5-5").unwrap();
-        assert_eq!(haiku.for_prompt(900_000), haiku);
-    }
-
-    #[test]
-    fn override_replaces_and_adds() {
-        let json = r#"{"sonnet":{"input":1,"cache_read":1,"cache_write":1,"output":1},
-                       "Llama":{"input":0,"cache_read":0,"cache_write":0,"output":0}}"#;
-        let p = Prices::with_overrides(json).unwrap();
-        assert_eq!(p.lookup("claude-sonnet").map(|x| x.input), Some(1.0));
-        assert_eq!(p.lookup("llama-3").map(|x| x.output), Some(0.0));
-        assert_eq!(p.lookup("claude-haiku").map(|x| x.input), Some(1.0));
-        assert!(Prices::with_overrides("nope").is_err());
-    }
-
-    #[test]
-    fn load_reads_file_and_survives_garbage() {
-        let dir = std::env::temp_dir().join(format!("beaver-price-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(PRICES_FILE), "garbage").unwrap();
-        assert!(Prices::load(&dir).lookup("opus").is_some());
-        std::fs::write(
-            dir.join(PRICES_FILE),
-            r#"{"opus":{"input":9,"cache_read":0,"cache_write":0,"output":0}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            Prices::load(&dir).lookup("opus").map(|x| x.input),
-            Some(9.0)
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-}
+mod tests;

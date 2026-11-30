@@ -120,7 +120,10 @@ fn tools_show_calls_errors_and_estimated_tokens() {
         .iter()
         .map(|t| (t.name.as_str(), t.calls, t.errors, t.est_result_tokens))
         .collect();
-    assert_eq!(rows, [("Bash", 2, 1, 110), ("unknown", 0, 0, 1)]);
+    assert_eq!(
+        rows,
+        [("Bash", 2, Some(1), 110), ("unknown", 0, Some(0), 1)]
+    );
 }
 
 #[test]

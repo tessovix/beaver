@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read};
 
-use super::parse::{Body, Entry, Request, ToolResult, parse_line};
+use super::format::{FileParser, LogFormat};
+use super::parse::{Body, Entry, Request, ToolResult};
+use super::quota::Quotas;
 
 /// The meter skips a line that is longer than this.
 pub(super) const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -53,6 +55,12 @@ pub struct Records {
     pub(super) skipped_lines: u64,
     pub(super) files_read: u64,
     pub(super) unreadable_files: u64,
+    /// Compressed log files that the meter did not read.
+    pub(super) compressed_files: u64,
+    /// The newest quota snapshot of each limit. The filter does not apply.
+    pub(super) quotas: Quotas,
+    /// The format of the logs.
+    pub(super) format: LogFormat,
     /// True if a map was full and the meter dropped an entry.
     pub(super) cap_reached: bool,
 }
@@ -79,6 +87,8 @@ pub(super) struct Collector {
     filter: Filter,
     cap: usize,
     records: Records,
+    /// The parser of the current file.
+    parser: FileParser,
     /// Failed tool results in a row in the current file.
     failures: u32,
 }
@@ -89,13 +99,21 @@ impl Collector {
             filter,
             cap,
             records: Records::default(),
+            parser: LogFormat::default().parser(),
             failures: 0,
         }
+    }
+
+    /// Reads logs of this format. The default is Claude Code.
+    pub(super) fn format(mut self, format: LogFormat) -> Self {
+        self.records.format = format;
+        self
     }
 
     /// Reads one session file. A read error ends the file and counts it as unreadable.
     pub(super) fn add_file(&mut self, reader: impl BufRead) {
         self.failures = 0;
+        self.parser = self.records.format.parser();
         match self.read_lines(reader) {
             Ok(()) => self.records.files_read += 1,
             Err(_) => self.unreadable_file(),
@@ -104,6 +122,10 @@ impl Collector {
 
     pub(super) fn unreadable_file(&mut self) {
         self.records.unreadable_files += 1;
+    }
+
+    pub(super) fn compressed_files(&mut self, count: usize) {
+        self.records.compressed_files = count as u64;
     }
 
     pub(super) fn finish(self) -> Records {
@@ -134,7 +156,7 @@ impl Collector {
         if line.trim_ascii().is_empty() {
             return;
         }
-        match parse_line(line) {
+        match self.parser.parse_line(line) {
             Ok(None) => {}
             Ok(Some(entry)) => self.add_entry(entry),
             Err(_) => self.records.skipped_lines += 1,
@@ -161,6 +183,14 @@ impl Collector {
                 }
             }
             Body::User { .. } => {}
+            Body::Usage { request, quota } => {
+                if let Some(quota) = quota {
+                    self.records.quotas.add(entry.ts_ms, quota);
+                }
+                if let Some((key, data)) = request.filter(|_| counted) {
+                    self.add_first_request(key, data);
+                }
+            }
         }
     }
 
@@ -176,6 +206,14 @@ impl Collector {
             .is_some_and(|old| old.tokens.output() > data.tokens.output());
         if !older_is_larger {
             records.requests.insert(key, data);
+        }
+    }
+
+    /// Keeps the first line of a request. The later lines are copies.
+    fn add_first_request(&mut self, key: (String, String), data: Request) {
+        let records = &mut self.records;
+        if has_room(&records.requests, &key, self.cap, &mut records.cap_reached) {
+            records.requests.entry(key).or_insert(data);
         }
     }
 

@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::quota::Quota;
 use super::time::parse_utc_ms;
 
 /// Longest session id, model name or tool name that the meter keeps.
@@ -90,6 +91,12 @@ pub(super) enum Body {
         /// (tool call id, result).
         results: Vec<(String, ToolResult)>,
     },
+    /// Account data of a Codex line. A copy of a request does not replace the first one.
+    Usage {
+        /// Key and data of the request.
+        request: Option<((String, String), Request)>,
+        quota: Option<Quota>,
+    },
 }
 
 /// A line that the meter counts.
@@ -159,7 +166,7 @@ pub(super) fn parse_line(line: &[u8]) -> Result<Option<Entry>, BadLine> {
 }
 
 /// A name that is safe to print: no control characters, limited length.
-fn clean_name(name: Option<&str>) -> String {
+pub(super) fn clean_name(name: Option<&str>) -> String {
     let clean: String = name
         .unwrap_or_default()
         .chars()
@@ -239,7 +246,7 @@ fn tool_results(content: Option<&Value>) -> Vec<(String, ToolResult)> {
 }
 
 /// Characters of a result: a string, or the text blocks of a list.
-fn text_chars(content: Option<&Value>) -> u64 {
+pub(super) fn text_chars(content: Option<&Value>) -> u64 {
     let chars = |s: &str| s.chars().count() as u64;
     if let Some(text) = content.and_then(Value::as_str) {
         return chars(text);

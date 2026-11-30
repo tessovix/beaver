@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use super::quota::Quota;
+
 #[derive(Debug, Serialize)]
 pub(super) struct Totals {
     pub(super) sessions: u64,
@@ -51,7 +53,8 @@ pub(super) struct SessionRow {
 pub(super) struct ToolRow {
     pub(super) name: String,
     pub(super) calls: u64,
-    pub(super) errors: u64,
+    /// `None` if the logs do not record a failed tool call.
+    pub(super) errors: Option<u64>,
     pub(super) est_result_tokens: u64,
 }
 
@@ -66,7 +69,8 @@ pub struct Summary {
     pub(super) subagents: Group,
     pub(super) top_sessions: Vec<SessionRow>,
     pub(super) tools: Vec<ToolRow>,
-    pub(super) failure_loops: u64,
+    /// `None` if the logs do not record a failed tool call.
+    pub(super) failure_loops: Option<u64>,
     /// Requests whose speed is not "standard". Their price can be higher than the list price.
     pub(super) non_standard_speed_requests: u64,
     /// Requests with more than 1 iteration. Only their top level counters count.
@@ -76,5 +80,15 @@ pub struct Summary {
     pub(super) unreadable_files: u64,
     pub(super) skipped_lines: u64,
     pub(super) entry_cap_reached: bool,
+    /// Compressed log files that the meter did not read.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(super) compressed_files: u64,
+    /// The newest quota snapshot of each limit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) quota: Vec<Quota>,
     pub(super) note: &'static str,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
