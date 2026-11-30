@@ -48,9 +48,16 @@ impl Unmanaged {
     }
 }
 
-/// `path` with `~` in place of the home directory, because the host has a different one.
+/// `path` with `~` in place of the home directory, because the host has a different one. The
+/// short form has `/` between its parts on each system.
 pub(super) fn from_home(path: &Path, env: Env) -> PathBuf {
     env("HOME")
         .and_then(|home| path.strip_prefix(home).ok())
-        .map_or_else(|| path.to_path_buf(), |rest| Path::new("~").join(rest))
+        .map_or_else(
+            || path.to_path_buf(),
+            |rest| {
+                let parts: Vec<_> = rest.iter().map(|part| part.to_string_lossy()).collect();
+                PathBuf::from(format!("~/{}", parts.join("/")))
+            },
+        )
 }
