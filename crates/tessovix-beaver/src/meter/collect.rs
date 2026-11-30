@@ -1,10 +1,10 @@
 //! Lines to records: filters, deduplication and failure loops.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Read};
 
 use super::format::{FileParser, LogFormat};
-use super::parse::{Body, Entry, Request, ToolResult};
+use super::parse::{Body, Entry, Prompt, Request, ToolResult};
 use super::quota::Quotas;
 
 /// The meter skips a line that is longer than this.
@@ -47,6 +47,8 @@ pub struct Records {
     requests: HashMap<(String, String), Request>,
     /// User prompts of each session.
     pub(super) prompts: HashMap<String, u64>,
+    /// Ids of the counted prompts, for the formats that give them.
+    prompt_ids: HashSet<String>,
     /// Tool calls by id.
     pub(super) tool_uses: HashMap<String, ToolUse>,
     /// Tool results by the id of the call.
@@ -110,6 +112,24 @@ impl Collector {
         self
     }
 
+    /// Starts the next session of a database: a failure loop does not cross sessions.
+    pub(super) fn new_session(&mut self) {
+        self.failures = 0;
+    }
+
+    /// Counts a database that the meter read, or could not read.
+    pub(super) fn add_database(&mut self, read: bool) {
+        match read {
+            true => self.records.files_read += 1,
+            false => self.unreadable_file(),
+        }
+    }
+
+    /// Counts a line or a database row that the meter cannot use.
+    pub(super) fn skipped_line(&mut self) {
+        self.records.skipped_lines += 1;
+    }
+
     /// Reads one session file. A read error ends the file and counts it as unreadable.
     pub(super) fn add_file(&mut self, reader: impl BufRead) {
         self.failures = 0;
@@ -163,20 +183,26 @@ impl Collector {
         }
     }
 
-    fn add_entry(&mut self, entry: Entry) {
+    /// Counts one entry, if the filter keeps it.
+    pub(super) fn add_entry(&mut self, entry: Entry) {
         let counted = self.filter.keeps(&entry);
         match entry.body {
             Body::Assistant { request, tool_uses } => {
                 for (id, name) in tool_uses {
                     self.add_tool_use(id, name, counted);
                 }
-                if let Some((key, data)) = request.filter(|_| counted) {
-                    self.add_request(key, data);
+                if let Some((key, mut data)) = request.filter(|_| counted) {
+                    data.ts_ms = entry.ts_ms;
+                    if self.records.format.first_copy_wins() {
+                        self.add_first_request(key, data);
+                    } else {
+                        self.add_request(key, data);
+                    }
                 }
             }
             Body::User { prompt, results } if counted => {
-                if prompt {
-                    self.add_prompt(entry.session);
+                if let Some(prompt) = prompt {
+                    self.add_prompt(entry.session, prompt);
                 }
                 for (id, result) in results {
                     self.add_tool_result(id, result);
@@ -187,7 +213,8 @@ impl Collector {
                 if let Some(quota) = quota {
                     self.records.quotas.add(entry.ts_ms, quota);
                 }
-                if let Some((key, data)) = request.filter(|_| counted) {
+                if let Some((key, mut data)) = request.filter(|_| counted) {
+                    data.ts_ms = entry.ts_ms;
                     self.add_first_request(key, data);
                 }
             }
@@ -217,7 +244,10 @@ impl Collector {
         }
     }
 
-    fn add_prompt(&mut self, session: String) {
+    fn add_prompt(&mut self, session: String, prompt: Prompt) {
+        if prompt.0.is_some_and(|id| !self.first_prompt(id)) {
+            return;
+        }
         let records = &mut self.records;
         if has_room(
             &records.prompts,
@@ -227,6 +257,17 @@ impl Collector {
         ) {
             *records.prompts.entry(session).or_default() += 1;
         }
+    }
+
+    /// True if no counted prompt has the id. A full set takes no new id.
+    fn first_prompt(&mut self, id: String) -> bool {
+        let records = &mut self.records;
+        if records.prompt_ids.contains(&id) {
+            return false;
+        }
+        let room = records.prompt_ids.len() < self.cap;
+        records.cap_reached |= !room;
+        room && records.prompt_ids.insert(id)
     }
 
     fn add_tool_use(&mut self, id: String, name: String, counted: bool) {

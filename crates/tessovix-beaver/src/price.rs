@@ -1,4 +1,5 @@
-//! Per-model price table (USD per million tokens), matched by model-name substring.
+//! Per-model price table (USD per million tokens), matched by model-name substring. A DeepSeek
+//! row matches only the full model name.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -6,6 +7,8 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::usage::Usage;
+
+mod peak;
 
 /// File name of the optional override table inside the data dir.
 pub const PRICES_FILE: &str = "prices.json";
@@ -20,6 +23,10 @@ pub struct Price {
     /// Higher prices for a long prompt. `None`: one price for each length.
     #[serde(default)]
     pub long_prompt: Option<LongPrompt>,
+    /// True if each price is 2 times higher in the DeepSeek peak hours. Only a built-in row
+    /// can have it.
+    #[serde(skip)]
+    pub peak_hours: bool,
 }
 
 /// The higher price tier of a model that has a price by prompt length.
@@ -35,6 +42,30 @@ pub struct LongPrompt {
 }
 
 impl Price {
+    /// The prices of one request at the time `ts_ms` (Unix milliseconds).
+    pub fn at_time(&self, ts_ms: u64) -> Self {
+        let factor = if self.peak_hours && peak::is_peak(ts_ms) {
+            peak::FACTOR
+        } else {
+            1.0
+        };
+        Self {
+            peak_hours: false,
+            ..self.scaled(factor, factor)
+        }
+    }
+
+    /// Each price times `factor`, and the output price times `output_factor`.
+    fn scaled(&self, factor: f64, output_factor: f64) -> Self {
+        Self {
+            input: self.input * factor,
+            cache_read: self.cache_read * factor,
+            cache_write: self.cache_write * factor,
+            output: self.output * output_factor,
+            ..*self
+        }
+    }
+
     /// The prices of one request with `prompt_tokens` (new input, cache read, cache write).
     pub fn for_prompt(&self, prompt_tokens: u64) -> Self {
         let Some(long) = self.long_prompt else {
@@ -44,11 +75,8 @@ impl Price {
             return *self;
         }
         Self {
-            input: self.input * long.factor,
-            cache_read: self.cache_read * long.factor,
-            cache_write: self.cache_write * long.factor,
-            output: self.output * long.output_factor.unwrap_or(long.factor),
             long_prompt: None,
+            ..self.scaled(long.factor, long.output_factor.unwrap_or(long.factor))
         }
     }
 }
@@ -140,6 +168,10 @@ const GPT_SIZES: [&str; 3] = ["-mini", "-nano", "-pro"];
 /// True if `model` holds `key`. A GPT key does not match where the name continues with a longer
 /// version number (`gpt-5.7` is not `gpt-5`) or with a size that the key does not have.
 fn matches(model: &str, key: &str) -> bool {
+    // Other providers and variants of a DeepSeek model have other prices.
+    if peak::ROWS.iter().any(|(name, _)| *name == key) {
+        return model == key;
+    }
     if !key.starts_with("gpt-") {
         return model.contains(key);
     }
@@ -159,15 +191,18 @@ pub struct Prices {
 
 impl Default for Prices {
     fn default() -> Self {
-        let entries = DEFAULTS
-            .iter()
-            .map(|(k, [i, r, w, o])| {
+        let plain = DEFAULTS.iter().map(|row| (row, false));
+        let deepseek = peak::ROWS.iter().map(|row| (row, true));
+        let entries = plain
+            .chain(deepseek)
+            .map(|((k, [i, r, w, o]), peak_hours)| {
                 let p = Price {
                     input: *i,
                     cache_read: *r,
                     cache_write: *w,
                     output: *o,
                     long_prompt: default_long_prompt(k),
+                    peak_hours,
                 };
                 ((*k).to_owned(), p)
             })
@@ -207,8 +242,9 @@ impl Prices {
             .map(|(_, p)| p)
     }
 
-    /// Cost in USD; `None` for an unknown model or when no usage was observed.
-    pub fn cost(&self, model: &str, u: &Usage) -> Option<f64> {
+    /// Cost in USD of a request at the time `ts_ms` (Unix milliseconds); `None` for an unknown
+    /// model or when no usage was observed.
+    pub fn cost(&self, model: &str, u: &Usage, ts_ms: u64) -> Option<f64> {
         let p = self.lookup(model)?;
         if u.input_tokens.is_none()
             && u.cache_read_tokens.is_none()
@@ -221,7 +257,7 @@ impl Prices {
             .into_iter()
             .flatten()
             .fold(0, u64::saturating_add);
-        let p = p.for_prompt(prompt);
+        let p = p.at_time(ts_ms).for_prompt(prompt);
         let m = |n: Option<u64>, per_m: f64| n.unwrap_or(0) as f64 * per_m;
         let total = m(u.input_tokens, p.input)
             + m(u.cache_read_tokens, p.cache_read)

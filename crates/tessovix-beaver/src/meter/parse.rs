@@ -60,6 +60,10 @@ impl Tokens {
 /// One model request.
 #[derive(Debug, Clone)]
 pub(super) struct Request {
+    /// The time of the line. The collector sets it.
+    pub(super) ts_ms: u64,
+    /// USD that the agent wrote in its log.
+    pub(super) recorded_cost: Option<f64>,
     pub(super) session: String,
     pub(super) model: String,
     pub(super) subagent: bool,
@@ -77,6 +81,10 @@ pub(super) struct ToolResult {
     pub(super) chars: u64,
 }
 
+/// A user prompt. A prompt with an id counts one time, also in a copy of its line.
+#[derive(Debug)]
+pub(super) struct Prompt(pub(super) Option<String>);
+
 /// The part of a line that depends on its type.
 #[derive(Debug)]
 pub(super) enum Body {
@@ -87,7 +95,7 @@ pub(super) enum Body {
         tool_uses: Vec<(String, String)>,
     },
     User {
-        prompt: bool,
+        prompt: Option<Prompt>,
         /// (tool call id, result).
         results: Vec<(String, ToolResult)>,
     },
@@ -153,7 +161,8 @@ pub(super) fn parse_line(line: &[u8]) -> Result<Option<Entry>, BadLine> {
     } else {
         let content = message.get("content");
         Body::User {
-            prompt: !sidechain && !raw.is_meta.unwrap_or(false) && is_prompt(content),
+            prompt: (!sidechain && !raw.is_meta.unwrap_or(false) && is_prompt(content))
+                .then_some(Prompt(None)),
             results: tool_results(content),
         }
     };
@@ -189,6 +198,8 @@ fn request(message: &Value, session: &str, subagent: bool) -> Option<(String, Re
         return None;
     }
     let data = Request {
+        ts_ms: 0,
+        recorded_cost: None,
         session: session.to_owned(),
         model: clean_name(model),
         subagent,
@@ -204,6 +215,13 @@ fn request(message: &Value, session: &str, subagent: bool) -> Option<(String, Re
     Some((id.to_owned(), data))
 }
 
+/// A cost that an agent recorded. Only a finite value above 0 counts.
+pub(super) fn recorded_cost(value: Option<&Value>) -> Option<f64> {
+    value
+        .and_then(Value::as_f64)
+        .filter(|cost| cost.is_finite() && *cost > 0.0)
+}
+
 fn blocks(content: Option<&Value>) -> impl Iterator<Item = &Value> {
     content.and_then(Value::as_array).into_iter().flatten()
 }
@@ -212,7 +230,8 @@ fn is_type(block: &Value, kind: &str) -> bool {
     block.get("type").and_then(Value::as_str) == Some(kind)
 }
 
-fn tool_uses(message: &Value) -> Vec<(String, String)> {
+/// (id, name) of each tool call block of a message.
+pub(super) fn tool_uses(message: &Value) -> Vec<(String, String)> {
     blocks(message.get("content"))
         .filter(|b| is_type(b, "tool_use"))
         .filter_map(|b| {
@@ -223,7 +242,8 @@ fn tool_uses(message: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-fn is_prompt(content: Option<&Value>) -> bool {
+/// True if the content has text and no tool result.
+pub(super) fn is_prompt(content: Option<&Value>) -> bool {
     if content.is_some_and(Value::is_string) {
         return true;
     }
@@ -231,7 +251,8 @@ fn is_prompt(content: Option<&Value>) -> bool {
         && !blocks(content).any(|b| is_type(b, "tool_result"))
 }
 
-fn tool_results(content: Option<&Value>) -> Vec<(String, ToolResult)> {
+/// (id of the call, result) of each tool result block.
+pub(super) fn tool_results(content: Option<&Value>) -> Vec<(String, ToolResult)> {
     blocks(content)
         .filter(|b| is_type(b, "tool_result"))
         .filter_map(|b| {

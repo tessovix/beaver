@@ -5,8 +5,13 @@
 
 mod codex;
 mod collect;
+mod command_code;
+mod dsh;
 mod files;
 mod format;
+mod frames;
+mod locations;
+mod opencode;
 mod parse;
 mod quota;
 mod render;
@@ -21,8 +26,9 @@ mod summary_tests;
 mod tests;
 
 pub use collect::{Filter, Records};
-pub use files::{default_dirs, scan};
+pub use files::scan;
 pub use format::LogFormat;
+pub use locations::default_dirs;
 pub use render::{to_json, to_text};
 pub use rows::Summary;
 pub use source::Source;

@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use self::usage::History;
 use super::parse::{
-    BadLine, Body, Entry, Request, Tokens, ToolResult, UNKNOWN, clean_name, text_chars,
+    BadLine, Body, Entry, Prompt, Request, Tokens, ToolResult, UNKNOWN, clean_name, text_chars,
 };
 use super::quota::Quota;
 use super::time::parse_utc_ms;
@@ -123,6 +123,8 @@ impl CodexFile {
 
     fn request(&self, tokens: Tokens) -> Request {
         Request {
+            ts_ms: 0,
+            recorded_cost: None,
             session: self.session(),
             model: self.model.as_deref().unwrap_or(UNKNOWN).to_owned(),
             subagent: self.subagent(),
@@ -164,7 +166,7 @@ impl CodexFile {
             _ => false,
         };
         (prompt && !self.subagent()).then(|| Body::User {
-            prompt: true,
+            prompt: Some(Prompt(None)),
             results: Vec::new(),
         })
     }
@@ -192,7 +194,7 @@ fn response_item(payload: &Value) -> Option<Body> {
                 chars: text_chars(payload.get("output")),
             };
             return Some(Body::User {
-                prompt: false,
+                prompt: None,
                 results: vec![(id()?, result)],
             });
         }
