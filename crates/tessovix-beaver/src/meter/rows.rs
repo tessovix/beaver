@@ -40,7 +40,7 @@ pub(super) struct ModelRow {
 
 #[derive(Debug, Serialize)]
 pub(super) struct SessionRow {
-    /// The first characters of the session id.
+    /// A short part of the session id.
     pub(super) session: String,
     pub(super) requests: u64,
     pub(super) prompts: u64,
@@ -63,6 +63,9 @@ pub(super) struct ToolRow {
 pub struct Summary {
     pub(super) totals: Totals,
     pub(super) token_types: Vec<TokenType>,
+    /// The part of the total cost that the agent recorded. It has no split by token type.
+    #[serde(skip_serializing_if = "is_no_cost")]
+    pub(super) recorded_cost_usd: f64,
     pub(super) cache_hit_share: f64,
     pub(super) models: Vec<ModelRow>,
     pub(super) main: Group,
@@ -87,6 +90,10 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) quota: Vec<Quota>,
     pub(super) note: &'static str,
+}
+
+fn is_no_cost(usd: &f64) -> bool {
+    *usd == 0.0
 }
 
 fn is_zero(n: &u64) -> bool {

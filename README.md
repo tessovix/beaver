@@ -15,7 +15,7 @@ cargo build --release -p tessovix-beaver
 | Command | Meaning |
 |---|---|
 | `beaver` | Start the proxy and the web page in one process, and open the browser |
-| `beaver meter` | Tokens and cost from the local Claude Code or Codex logs |
+| `beaver meter` | Tokens and cost from the local logs of five coding agents |
 | `beaver ui` | The web page without the proxy |
 | `beaver serve` | Local proxy that records one row for each request, with no content |
 | `beaver setup claude-code\|codex\|opencode` | Point an agent at the proxy; `--remove` undoes it |
@@ -50,34 +50,61 @@ file that setup makes.
 
 ## Token meter
 
-`beaver meter` reads the session logs of Claude Code or Codex on your machine. It shows where the
-tokens and the money go. It does not use the network.
+`beaver meter` reads the session logs of a coding agent on your machine. It shows where the tokens
+and the money go. It does not use the network.
 
 ```bash
 beaver meter --days 7
-beaver meter --agent codex --days 7
+beaver meter --agent opencode --days 7
 ```
+
+| Agent | `--agent` | Log location without `--dir` | `--dir PATH` |
+|---|---|---|---|
+| Claude Code | `claude-code` (default) | See [Claude Code logs](#claude-code-logs) | A `projects` directory |
+| Codex | `codex` | `sessions` and `archived_sessions` in `~/.codex` | One log directory |
+| OpenCode | `opencode` | `~/.local/share/opencode/opencode.db` | The directory with `opencode.db` |
+| DeepSeek Harness | `deepseek-harness` or `dsh` | `~/.dsh/sessions` | A `sessions` directory |
+| Command Code | `command-code` | `~/.commandcode/projects` | A `projects` directory |
+
+On Windows, `~` is the directory of `USERPROFILE`.
 
 | Option | Meaning |
 |---|---|
-| `--agent NAME` | `claude-code` (default) or `codex`. Beaver cannot read the logs of `opencode` yet |
+| `--agent NAME` | The agent whose logs Beaver reads |
 | `--days N` | Count the last N days (default 30) |
 | `--project TEXT` | Count the lines whose working directory contains TEXT |
-| `--dir PATH` | Read only this log directory |
+| `--dir PATH` | Read only this log location |
 | `--json` | Print JSON |
 
-These rules apply to both agents:
+These rules apply to all agents:
 
-- It reads only `.jsonl` files, each file one time. It does not follow symbolic links below a log
-  directory.
+- It reads each log file one time. It does not follow symbolic links below a log directory.
 - The output has no prompt text, tool text, file path, or working directory.
 - The output has model names, tool names, and 8 characters of each session id: the first 8 for
-  Claude Code, the last 8 for Codex.
+  Claude Code, the last 8 for the other agents.
 - Costs are list price estimates. `prices.json` in the Beaver data directory changes the prices.
+- OpenCode and Command Code can record a cost. Beaver uses it only for a model that has no Beaver
+  price. This cost has no split by token type.
 - Token counts of tool results are estimates.
+- The OpenCode reader is checked on real logs of version 2.2.6.
+- The DeepSeek Harness reader is checked on test data, and on real logs that have no model reply.
+- The Command Code reader is checked on test data only.
+
+### DeepSeek prices
+
+- The table has the off-peak list prices of `deepseek-flash`, `deepseek-v4-flash`,
+  `deepseek-v4-flash-vision-exp`, and `deepseek-v4-pro`.
+- Each price is 2 times higher from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday.
+- **NOTE:** DeepSeek uses off-peak prices on Chinese public holidays. Beaver does not know these
+  days, so it can show a cost that is too high.
+- A price applies only to a model name that is equal to one of these names. Beaver does not look at
+  the provider name.
+- A `prices.json` entry for one of these names replaces the price. It has no peak price.
+- The proxy report uses the same prices, with the time of each request.
 
 ### Claude Code logs
 
+- It reads only `.jsonl` files.
 - Without `--dir`, it reads `projects` in each directory of `$CLAUDE_CONFIG_DIR` (a comma list).
 - Without that variable, it reads `~/.config/claude/projects` and `~/.claude/projects`, if they
   exist. `$XDG_CONFIG_HOME` replaces `~/.config`.
@@ -87,8 +114,7 @@ These rules apply to both agents:
 
 ### Codex logs
 
-- Without `--dir`, it reads `sessions` and `archived_sessions` in `$CODEX_HOME`, else in
-  `~/.codex`. It does not need `auth.json`.
+- It reads only `.jsonl` files. `$CODEX_HOME` replaces `~/.codex`. It does not need `auth.json`.
 - It shows requests, tokens, cost, models, sessions, subagents, user prompts, and tool calls.
 - If the logs record the account limits, it shows the newest value of each limit: the used share,
   the window length, and the reset time (UTC). `--days` and `--project` do not remove these values.
@@ -103,6 +129,31 @@ Limits of the Codex meter:
   too low.
 - A forked session can count the copied user prompts again.
 - It is not yet checked on real logs.
+
+### OpenCode database
+
+- `$OPENCODE_DB` replaces the database file. A relative path starts in the data directory. The
+  data directory is `opencode` in `$XDG_DATA_HOME`, else `~/.local/share/opencode`.
+- **WARNING:** The same database holds your sign-in tokens. Beaver opens it read-only. It reads
+  only the tables `session_v2`, `session_message`, and `session_part`, and denies all other access.
+- SQLite can make the `-shm` and `-wal` files next to the database.
+- A forked session does not count the messages that it copied.
+- The report does not have title requests or removed (reverted) messages.
+
+### DeepSeek Harness logs
+
+- `$DSH_HOME` replaces `~/.dsh`.
+- It reads `session.jsonl` and `session.vN.jsonl` files, also compressed (`.zstd`). In each
+  directory, it reads only the highest version.
+- If a compressed file is damaged or not complete, Beaver counts the lines before the damage. It
+  shows the file as unreadable.
+
+### Command Code logs
+
+- It reads `.jsonl` files, but not `*.checkpoints.jsonl` and `*.prompts.jsonl` files.
+- The logs do not mark a subagent. All requests show as `main`.
+- The logs do not record a failed tool call. Tool errors and failure loops show as `-`.
+- A request with no reply in the log can be missing, for example a title or compaction request.
 
 ## Web page
 
@@ -124,7 +175,8 @@ The proxy and the page of `beaver` listen on `127.0.0.1`.
 `beaver ui` starts only the page. Its options are `--listen ADDR` (`127.0.0.1` or `[::1]` with a
 port) and `--no-open`.
 
-**NOTE:** The web page shows Claude Code only. For Codex, use `beaver meter --agent codex`.
+**NOTE:** The web page shows Claude Code only. For a different agent, use
+`beaver meter --agent NAME`.
 
 | View | Contents |
 |---|---|

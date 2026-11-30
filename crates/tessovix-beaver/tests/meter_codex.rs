@@ -175,20 +175,6 @@ fn fails_with_a_clear_message_without_a_log_directory() {
 }
 
 #[test]
-fn cannot_read_the_logs_of_opencode() {
-    let tmp = TempDir::new();
-    let dir = tmp.0.to_str().unwrap();
-    let args = ["--agent", "opencode", "--dir", dir];
-    let out = command(&tmp.0, &args).output().unwrap();
-    assert!(!out.status.success());
-    let error = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        error.contains("Beaver cannot read the logs of opencode yet"),
-        "{error}"
-    );
-}
-
-#[test]
 fn shows_the_end_of_a_codex_session_id() {
     let tmp = TempDir::new();
     let sessions = tmp.0.join("codex/sessions");

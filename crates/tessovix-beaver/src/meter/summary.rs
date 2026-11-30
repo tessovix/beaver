@@ -13,31 +13,63 @@ const TOP_SESSIONS: usize = 10;
 const SESSION_ID_CHARS: usize = 8;
 const CHARS_PER_TOKEN: u64 = 4;
 
+/// The cost of one request.
+#[derive(Clone, Copy)]
+enum Cost {
+    /// USD for each token type.
+    ByType([f64; 5]),
+    /// One USD value from the log.
+    Recorded(f64),
+}
+
+/// A Beaver price comes first. Else the cost in the log counts.
+fn cost_of(prices: &Prices, request: &Request) -> Option<Cost> {
+    let Some(price) = prices.lookup(&request.model) else {
+        return request.recorded_cost.map(Cost::Recorded);
+    };
+    let price = price
+        .at_time(request.ts_ms)
+        .for_prompt(request.tokens.prompt());
+    Some(Cost::ByType(cost_by_type(&price, request.tokens)))
+}
+
 /// Running sum of a group of requests.
 #[derive(Default)]
 struct Sum {
     requests: u64,
     priced: u64,
     tokens: Tokens,
-    /// USD for each token type.
+    /// USD for each token type, from the Beaver prices.
     cost: [f64; 5],
+    /// USD that the agent recorded, for requests with no Beaver price.
+    recorded: f64,
 }
 
 impl Sum {
-    fn add(&mut self, request: &Request, cost: Option<[f64; 5]>) {
+    fn add(&mut self, request: &Request, cost: Option<Cost>) {
         self.requests += 1;
         self.tokens.add(request.tokens);
         let Some(cost) = cost else {
             return;
         };
         self.priced += 1;
-        for (sum, c) in self.cost.iter_mut().zip(cost) {
-            *sum += c;
+        match cost {
+            Cost::ByType(cost) => {
+                for (sum, c) in self.cost.iter_mut().zip(cost) {
+                    *sum += c;
+                }
+            }
+            Cost::Recorded(cost) => self.recorded += cost,
         }
     }
 
+    /// USD of all requests that have a cost.
+    fn total_usd(&self) -> f64 {
+        self.cost.iter().sum::<f64>() + self.recorded
+    }
+
     fn cost_usd(&self) -> Option<f64> {
-        (self.priced > 0 || self.requests == 0).then(|| self.cost.iter().sum())
+        (self.priced > 0 || self.requests == 0).then(|| self.total_usd())
     }
 
     fn cache_hit_share(&self) -> f64 {
@@ -80,9 +112,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
     let mut sessions: BTreeMap<&str, Sum> = BTreeMap::new();
     let mut unpriced = BTreeSet::new();
     for request in records.requests() {
-        let cost = prices
-            .lookup(&request.model)
-            .map(|p| cost_by_type(&p.for_prompt(request.tokens.prompt()), request.tokens));
+        let cost = cost_of(prices, request);
         if cost.is_none() {
             unpriced.insert(request.model.clone());
         }
@@ -111,10 +141,11 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         sessions: sessions.len() as u64,
         requests: all.requests,
         user_prompts: records.prompts.values().sum(),
-        cost_usd: all.cost.iter().sum(),
+        cost_usd: all.total_usd(),
     };
     Summary {
         token_types: token_types(&all, format.token_types()),
+        recorded_cost_usd: all.recorded,
         cache_hit_share: all.cache_hit_share(),
         models: model_rows(models),
         main: main.group(),
@@ -177,9 +208,8 @@ fn model_rows(models: BTreeMap<&str, Sum>) -> Vec<ModelRow> {
 fn top_sessions(sessions: BTreeMap<&str, Sum>, records: &Records) -> Vec<SessionRow> {
     let mut all: Vec<(&str, Sum)> = sessions.into_iter().collect();
     all.sort_by(|(_, a), (_, b)| {
-        let cost = |s: &Sum| s.cost.iter().sum::<f64>();
-        cost(b)
-            .total_cmp(&cost(a))
+        b.total_usd()
+            .total_cmp(&a.total_usd())
             .then(b.tokens.total().cmp(&a.tokens.total()))
     });
     all.into_iter()

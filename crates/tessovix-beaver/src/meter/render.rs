@@ -63,6 +63,13 @@ fn token_types(out: &mut String, s: &Summary) {
             percent(t.cost_share)
         );
     }
+    if s.recorded_cost_usd > 0.0 {
+        let _ = writeln!(
+            out,
+            "Cost that the agent recorded (no split by type): {}",
+            money(Some(s.recorded_cost_usd))
+        );
+    }
 }
 
 /// The models, then the main sessions and the subagents.

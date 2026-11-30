@@ -96,7 +96,7 @@ impl Drop for Guard {
             row.cost_usd = if row.route == super::ROUTE_LOCAL {
                 Some(0.0)
             } else {
-                self.st.cfg.prices.cost(&row.model, &u)
+                self.st.cfg.prices.cost(&row.model, &u, row.ts)
             };
             row.input_tokens = u.input_tokens;
             row.cache_read_tokens = u.cache_read_tokens;

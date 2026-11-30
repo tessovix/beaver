@@ -65,15 +65,16 @@ enum Cmd {
     /// Show where the tokens and the money go in the local logs of a coding agent.
     Meter {
         /// The agent whose logs Beaver reads.
-        #[arg(long, value_enum, default_value_t = Agent::ClaudeCode)]
-        agent: Agent,
+        #[arg(long, value_enum, default_value_t = meter::LogFormat::ClaudeCode)]
+        agent: meter::LogFormat,
         /// Count only the last N days.
         #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..))]
         days: u32,
         /// Count only lines whose working directory contains TEXT.
         #[arg(long, value_name = "TEXT")]
         project: Option<String>,
-        /// Read only this log directory (default: the log directories of the agent).
+        /// Read only this log directory (default: the log directories of the agent). For
+        /// opencode, the directory that holds opencode.db.
         #[arg(long)]
         dir: Option<PathBuf>,
         /// Print JSON.
@@ -175,13 +176,12 @@ fn report(profile: Option<PathBuf>, max_context: u64) -> Result<()> {
     Ok(())
 }
 
-fn meter_source(agent: Agent, dir: Option<PathBuf>) -> Result<meter::Source> {
-    let format = meter::LogFormat::of(agent)
-        .ok_or_else(|| anyhow!("Beaver cannot read the logs of {} yet", agent.name()))?;
-    let dirs = dir.map_or_else(|| format.default_dirs(), |d| vec![d]);
+fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter::Source> {
+    let dirs = dir.map_or_else(|| format.default_dirs(), |d| vec![format.location_in(d)]);
     if dirs.is_empty() {
         let variable = format.dir_variable();
-        anyhow::bail!("no log directory exists: use --dir or set {variable}");
+        let or_set = variable.map_or_else(String::new, |name| format!(" or set {name}"));
+        anyhow::bail!("no log directory exists: use --dir{or_set}");
     }
     let prices = data_dir().map_or_else(Prices::default, |d| Prices::load(&d));
     Ok(meter::Source::new(dirs, prices).with_format(format))

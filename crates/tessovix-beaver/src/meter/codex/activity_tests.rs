@@ -5,9 +5,8 @@ use serde_json::{Value, json};
 use super::tests::{collect, collect_with, line, meta, record, turn, used};
 use crate::meter::collect::Filter;
 use crate::meter::time::parse_utc_ms;
-use crate::meter::{LogFormat, summarize, to_json, to_text};
+use crate::meter::{summarize, to_json, to_text};
 use crate::price::Prices;
-use crate::setup::Agent;
 
 const SECRET: &str = "SECRET-MARKER-c0de";
 
@@ -48,14 +47,6 @@ fn report(files: &[&[Value]]) -> (Value, String) {
     let summary = summarize(&collect(files), &Prices::default());
     let json = serde_json::from_str(&to_json(&summary).unwrap()).unwrap();
     (json, to_text(&summary))
-}
-
-#[test]
-fn each_agent_with_a_log_reader_has_a_format() {
-    assert_eq!(
-        Agent::ALL.map(LogFormat::of),
-        [Some(LogFormat::ClaudeCode), Some(LogFormat::Codex), None]
-    );
 }
 
 #[test]

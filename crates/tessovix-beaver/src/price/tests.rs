@@ -21,7 +21,7 @@ fn unknown_model_is_none() {
         input_tokens: Some(10),
         ..Usage::default()
     };
-    assert_eq!(Prices::default().cost("llama-3", &u), None);
+    assert_eq!(Prices::default().cost("llama-3", &u, 0), None);
 }
 
 #[test]
@@ -33,9 +33,9 @@ fn cost_sums_all_buckets() {
         output_tokens: Some(1_000_000),
         error: None,
     };
-    let c = Prices::default().cost("claude-sonnet-4", &u).unwrap();
+    let c = Prices::default().cost("claude-sonnet-4", &u, 0).unwrap();
     assert!((c - (3.0 + 0.3 + 3.75 + 15.0)).abs() < 1e-9);
-    assert_eq!(Prices::default().cost("sonnet", &Usage::default()), None);
+    assert_eq!(Prices::default().cost("sonnet", &Usage::default(), 0), None);
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn haiku_5_costs_five_times_more_above_100k_prompt_tokens() {
         output_tokens: Some(1_000_000),
         error: None,
     };
-    let cost = |u: Usage| Prices::default().cost("claude-haiku-5-5", &u).unwrap();
+    let cost = |u: Usage| Prices::default().cost("claude-haiku-5-5", &u, 0).unwrap();
     let at_limit = (20_000.0 * 0.10 + 60_000.0 * 0.01 + 20_000.0 * 0.125) / 1e6 + 0.50;
     assert!((cost(usage(20_000)) - at_limit).abs() < 1e-9);
     let above = (20_001.0 * 0.50 + 60_000.0 * 0.05 + 20_000.0 * 0.625) / 1e6 + 2.50;
@@ -184,7 +184,7 @@ fn a_long_gpt_prompt_costs_more_above_272k_tokens() {
         output_tokens: Some(1_000_000),
         error: None,
     };
-    let cost = |u: Usage| Prices::default().cost("gpt-6.2-sol", &u).unwrap();
+    let cost = |u: Usage| Prices::default().cost("gpt-6.2-sol", &u, 0).unwrap();
     // 272,000 prompt tokens: 0.40 + 0.006 + 0.03 + 10.
     assert!((cost(usage(200_000)) - 10.436).abs() < 1e-9);
     // 272,001 prompt tokens: 0.800004 + 0.012 + 0.06 + 15.
