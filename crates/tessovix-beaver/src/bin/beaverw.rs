@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use tessovix_beaver::serve::{self, DEFAULT_LISTEN};
+use tessovix_beaver::app;
 
 #[derive(Parser)]
 #[command(name = "beaverw", version, about = "Windowless Beaver proxy")]
@@ -17,8 +17,10 @@ struct Cli {
 enum Cmd {
     /// Run the passthrough proxy.
     Serve {
-        #[arg(long, default_value = DEFAULT_LISTEN)]
-        listen: String,
+        /// Address and port of the proxy (default: 127.0.0.1, with the port of BEAVER_PORT or
+        /// of the settings).
+        #[arg(long)]
+        listen: Option<String>,
         /// Profile JSONL path (default: <data dir>/profile.jsonl).
         #[arg(long)]
         profile: Option<PathBuf>,
@@ -40,6 +42,5 @@ async fn main() -> anyhow::Result<()> {
         local_url,
         local_model,
     } = Cli::parse().cmd;
-    let local = serve::LocalBackend::from_settings(local_url, local_model)?;
-    serve::run(&listen, profile, local).await
+    app::serve(listen, profile, local_url, local_model).await
 }

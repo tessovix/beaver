@@ -44,7 +44,7 @@ h2 { margin: 32px 0 8px; font-size: 1rem; }
 fieldset { display: flex; flex-wrap: wrap; margin: 0; padding: 0; border: 0; }
 legend { padding: 0; }
 
-fieldset span, button, input[type="text"] {
+fieldset span, button, input[type="text"], input[type="number"] {
   display: inline-block;
   min-height: 38px;
   padding: 6px 12px;
@@ -57,7 +57,7 @@ fieldset span, button, input[type="text"] {
 fieldset input { position: absolute; opacity: 0; }
 fieldset span, button { cursor: pointer; }
 fieldset input:checked + span { border-color: var(--bar); box-shadow: inset 0 -3px 0 var(--bar); }
-fieldset input:focus-visible + span, button:focus-visible, input[type="text"]:focus-visible {
+fieldset input:focus-visible + span, button:focus-visible, input:not([type="radio"]):focus-visible {
   outline: 2px solid var(--bar);
   outline-offset: 2px;
 }
@@ -102,3 +102,31 @@ td.bar { width: 40%; min-width: 11rem; }
 /* Long tool names wrap, so that each number stays in view. */
 #tools tbody th { min-width: 10rem; white-space: normal; overflow-wrap: anywhere; }
 #notes { overflow-wrap: anywhere; }
+
+.views { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+button[aria-current="page"], button.primary { border-color: var(--bar); }
+button[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--bar); }
+button:disabled { cursor: default; opacity: 0.5; }
+h3 { margin: 24px 0 8px; font: 700 0.95rem var(--mono); }
+.card h3 { margin-top: 0; }
+.cards { display: grid; gap: 12px; margin-top: 12px; }
+.card { padding: 16px; border: 1px solid var(--line); background: var(--surface); }
+#preview { border-color: var(--bar); }
+.facts {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.message { white-space: pre-line; overflow-wrap: anywhere; }
+.settings { display: flex; flex-direction: column; gap: 8px; max-width: 32rem; }
+.settings label { display: flex; flex-direction: column; }
+.toggle { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+#settings-path { margin-top: 12px; overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts dd { margin-bottom: 8px; }
+}

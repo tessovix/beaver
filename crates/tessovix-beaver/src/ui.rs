@@ -1,16 +1,24 @@
-//! `beaver ui`: a local web page that shows the meter report.
+//! The local web page of Beaver: the meter report, the agents, and the settings.
 //!
-//! The server listens on a loopback address only. It accepts only `GET` with a local `Host`
-//! header, so that another web page cannot reach it with DNS rebinding. It sends no CORS header.
-//! The page and its files are in the program. The server sends only the meter fields.
+//! The server listens on a loopback address only. Each request needs a local `Host` header, so
+//! that another web page cannot reach it with DNS rebinding. It sends no CORS header. A `POST`
+//! needs the origin of this page. The routes that read or change the setup need a token that is
+//! new for each run. The page and its files are in the program.
 
+mod agents;
 mod api;
+mod config;
 mod guard;
+mod manage;
+mod token;
 
+#[cfg(test)]
+mod harness;
 #[cfg(test)]
 mod tests;
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use axum::Router;
@@ -23,30 +31,52 @@ use tokio::net::TcpListener;
 use crate::browser::open_browser;
 use crate::meter::Source;
 use crate::serve::error_response;
+use manage::Manage;
 
-/// Default address of the page.
-pub const DEFAULT_UI_LISTEN: &str = "127.0.0.1:4001";
+pub use manage::{EnvReader, Machine, RunInfo};
 
 const INDEX_HTML: &str = include_str!("ui/assets/index.html");
 const APP_CSS: &str = include_str!("ui/assets/app.css");
 const APP_JS: &str = include_str!("ui/assets/app.js");
+const AGENTS_JS: &str = include_str!("ui/assets/agents.js");
+const SETTINGS_JS: &str = include_str!("ui/assets/settings.js");
+const SCRIPT: &str = "text/javascript; charset=utf-8";
 
-/// Serves the page on `listen` until the program stops. Prints the address first.
+/// Takes the address of the page. `flag` is the option that selects it, for the error message.
 ///
 /// Fails if `listen` is not a loopback address, or if the port is not free.
-pub async fn run(listen: &str, browser: bool, source: Source) -> Result<()> {
+pub async fn bind(listen: &str, flag: &str) -> Result<TcpListener> {
     let addr = parse_listen(listen)?;
-    let listener = TcpListener::bind(addr)
+    TcpListener::bind(addr)
         .await
-        .with_context(|| format!("cannot listen on {addr}: select another port with --listen"))?;
+        .with_context(|| format!("cannot listen on {addr}: select another port with {flag}"))
+}
+
+/// Serves the page on `listener` until the program stops. Prints the address, which holds the
+/// token of this run, then opens the browser if `browser` is true.
+pub async fn serve(
+    listener: TcpListener,
+    browser: bool,
+    source: Source,
+    machine: Machine,
+    run: RunInfo,
+) -> Result<()> {
     let addr = listener.local_addr().context("cannot read the address")?;
-    let url = format!("http://{addr}/");
+    let manage = Arc::new(Manage::new(machine, run, addr.port()));
+    // The fragment stays in the browser: it is not part of a request.
+    let url = format!("http://{addr}/#token={}", manage.token.reveal());
     println!("Beaver UI: {url}");
-    println!("Press Ctrl-C to stop.");
+    match run.own_port {
+        Some(port) => {
+            println!("Proxy: http://127.0.0.1:{port}");
+            println!("Press Ctrl-C to stop. Ctrl-C also stops the proxy.");
+        }
+        None => println!("Press Ctrl-C to stop."),
+    }
     if browser {
         open_browser(&url);
     }
-    axum::serve(listener, router(source, addr.port()))
+    axum::serve(listener, router(source, manage))
         .await
         .context("server error")
 }
@@ -61,27 +91,36 @@ fn parse_listen(listen: &str) -> Result<SocketAddr> {
         IpAddr::V6(Ipv6Addr::LOCALHOST),
     ];
     if !local.contains(&addr.ip()) {
-        bail!("beaver ui listens only on 127.0.0.1 or [::1], not on {listen}");
+        bail!("the web page listens only on 127.0.0.1 or [::1], not on {listen}");
     }
     Ok(addr)
 }
 
-fn router(source: Source, port: u16) -> Router {
+fn router(source: Source, manage: Arc<Manage>) -> Router {
+    let port = manage.ui_port;
     Router::new()
         .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
         .route(
             "/app.css",
             get(|| asset("text/css; charset=utf-8", APP_CSS)),
         )
-        .route(
-            "/app.js",
-            get(|| asset("text/javascript; charset=utf-8", APP_JS)),
-        )
+        .route("/app.js", get(|| asset(SCRIPT, APP_JS)))
+        .route("/agents.js", get(|| asset(SCRIPT, AGENTS_JS)))
+        .route("/settings.js", get(|| asset(SCRIPT, SETTINGS_JS)))
         .route("/api/summary", get(api::summary))
+        .with_state(api::State::new(source))
+        .merge(manage::routes(manage))
         .fallback(|| async {
             error_response(StatusCode::NOT_FOUND, "not found", "not_found_error")
         })
-        .with_state(api::State::new(source))
+        .method_not_allowed_fallback(|| async {
+            let status = StatusCode::METHOD_NOT_ALLOWED;
+            error_response(
+                status,
+                "the method is not permitted",
+                "invalid_request_error",
+            )
+        })
         .layer(middleware::from_fn_with_state(port, guard::guard))
 }
 

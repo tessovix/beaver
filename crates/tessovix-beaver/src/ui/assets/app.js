@@ -1,5 +1,5 @@
-// The page of `beaver ui`. It reads the meter JSON and builds the tables.
-// Names in the JSON come from log files: put them in text nodes only.
+// The page of Beaver: the shared parts and the overview of the meter report.
+// Names in the JSON come from log files and config files: put them in text nodes only.
 "use strict";
 
 // A tool with this share of failed calls gets a mark.
@@ -24,6 +24,67 @@ function element(tag, text, className) {
   if (text !== undefined) node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+// The token of this run comes in the address fragment. It stays in this tab only.
+const TOKEN_KEY = "beaver-token";
+const NO_TOKEN = "To use this view, open the address that the beaver command prints.";
+const hashToken = () => new URLSearchParams(location.hash.slice(1)).get("token");
+const cleanAddress = () => history.replaceState(null, "", location.pathname + location.search);
+
+function takeToken() {
+  const given = hashToken();
+  if (given) cleanAddress();
+  try {
+    if (given) sessionStorage.setItem(TOKEN_KEY, given);
+    return given || sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    // The browser blocks the storage: the token stays until the next load.
+    return given;
+  }
+}
+
+const token = takeToken();
+window.addEventListener("hashchange", () => {
+  const given = hashToken();
+  // The new load reads the new token from the address.
+  if (given && given !== token) location.reload();
+  else if (given) cleanAddress();
+});
+
+// A request with the token. A `body` makes it a POST. Do not set `mode`: with the default mode,
+// the browser sends the origin of the page, which the server checks.
+async function api(path, body) {
+  const options = { headers: { "x-beaver-token": token } };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["content-type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  const reply = await response.json();
+  if (!response.ok) {
+    const error = new Error(reply.error.message);
+    error.status = response.status;
+    throw error;
+  }
+  return reply;
+}
+
+const views = {}; // Each view file adds the function that loads its view.
+
+function showView(name) {
+  for (const button of document.querySelectorAll("[data-view]")) {
+    const view = button.dataset.view;
+    byId(`view-${view}`).hidden = view !== name;
+    if (view === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  views[name]?.();
+}
+
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => showView(button.dataset.view));
 }
 
 // A bar from 0 to 1 with its value after it.
@@ -223,7 +284,7 @@ async function load() {
     view.hidden = empty;
   } catch (error) {
     if (number !== newest) return;
-    status.textContent = `Cannot show the report: ${error.message}. Is "beaver ui" running?`;
+    status.textContent = `Cannot show the report: ${error.message}. Does Beaver run?`;
     view.hidden = true;
   }
   view.removeAttribute("aria-busy");

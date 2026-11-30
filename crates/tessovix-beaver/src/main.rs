@@ -1,4 +1,5 @@
-//! `beaver` command line: `serve` (passthrough proxy + profile), `report`, `meter` and `ui`.
+//! `beaver` command line. With no command, it runs the proxy and the web page. The commands are
+//! `serve`, `report`, `meter`, `ui`, `setup` and `autostart`.
 
 use std::io::BufReader;
 use std::path::PathBuf;
@@ -6,29 +7,43 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
 use tessovix_beaver::paths::{data_dir, default_profile_path};
+use tessovix_beaver::ports::MIN_PORT;
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::report::Report;
-use tessovix_beaver::serve::{self, DEFAULT_LISTEN};
-use tessovix_beaver::setup::{Agent, DEFAULT_URL};
-use tessovix_beaver::{autostart, meter, setup, ui};
+use tessovix_beaver::setup::Agent;
+use tessovix_beaver::{app, autostart, meter, setup};
 
 #[derive(Parser)]
 #[command(
     name = "beaver",
     version,
-    about = "Token meter and local proxy for coding agents"
+    about = "Token meter and local proxy for coding agents",
+    long_about = "Token meter and local proxy for coding agents. With no command, Beaver runs \
+        the proxy and the web page, and opens the browser.",
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
+    /// Do not open the browser.
+    #[arg(long)]
+    no_open: bool,
+    /// Port of the proxy (default: BEAVER_PORT, else the settings, else 4000).
+    #[arg(long, value_name = "N", value_parser = port_parser())]
+    port: Option<u16>,
+    /// Port of the web page (default: BEAVER_UI_PORT, else the settings, else 4001).
+    #[arg(long, value_name = "N", value_parser = port_parser())]
+    ui_port: Option<u16>,
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
 enum Cmd {
     /// Run the passthrough proxy.
     Serve {
-        #[arg(long, default_value = DEFAULT_LISTEN)]
-        listen: String,
+        /// Address and port of the proxy (default: 127.0.0.1, with the port of BEAVER_PORT or
+        /// of the settings).
+        #[arg(long)]
+        listen: Option<String>,
         /// Profile JSONL path (default: <data dir>/profile.jsonl).
         #[arg(long)]
         profile: Option<PathBuf>,
@@ -62,11 +77,12 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Open a local web page that shows the meter report.
+    /// Open the local web page without the proxy.
     Ui {
-        /// Loopback address and port of the page.
-        #[arg(long, default_value = ui::DEFAULT_UI_LISTEN)]
-        listen: String,
+        /// Loopback address and port of the page (default: 127.0.0.1, with the port of
+        /// BEAVER_UI_PORT or of the settings).
+        #[arg(long)]
+        listen: Option<String>,
         /// Do not open the browser.
         #[arg(long)]
         no_open: bool,
@@ -77,15 +93,20 @@ enum Cmd {
         /// Undo the change.
         #[arg(long)]
         remove: bool,
-        /// Proxy URL that the agent uses.
-        #[arg(long, default_value = DEFAULT_URL)]
-        url: String,
+        /// Proxy URL that the agent uses (default: 127.0.0.1, with the port of BEAVER_PORT or
+        /// of the settings).
+        #[arg(long)]
+        url: Option<String>,
     },
     /// Start or stop `beaver serve` at login.
     Autostart {
         #[arg(value_enum)]
         action: Toggle,
     },
+}
+
+fn port_parser() -> clap::builder::RangedI64ValueParser<u16> {
+    clap::value_parser!(u16).range(i64::from(MIN_PORT)..)
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -104,17 +125,18 @@ async fn main() -> Result<()> {
         // Standard output holds only the result of the command, such as JSON.
         .with_writer(std::io::stderr)
         .init();
-    match Cli::parse().cmd {
+    let cli = Cli::parse();
+    let Some(cmd) = cli.cmd else {
+        return app::start(cli.port, cli.ui_port, !cli.no_open).await;
+    };
+    match cmd {
         Cmd::Serve {
             listen,
             profile,
             local_url,
             local_model,
-        } => {
-            let local = serve::LocalBackend::from_settings(local_url, local_model)?;
-            serve::run(&listen, profile, local).await
-        }
-        Cmd::Setup { agent, remove, url } => setup_cmd(agent, remove, &url),
+        } => app::serve(listen, profile, local_url, local_model).await,
+        Cmd::Setup { agent, remove, url } => setup_cmd(agent, remove, url),
         Cmd::Autostart { action } => autostart_cmd(action),
         Cmd::Report {
             profile,
@@ -126,7 +148,7 @@ async fn main() -> Result<()> {
             dir,
             json,
         } => meter_cmd(days, project, dir, json),
-        Cmd::Ui { listen, no_open } => ui::run(&listen, !no_open, meter_source(None)?).await,
+        Cmd::Ui { listen, no_open } => app::page(listen, !no_open).await,
     }
 }
 
@@ -170,8 +192,9 @@ fn meter_cmd(days: u32, project: Option<String>, dir: Option<PathBuf>, json: boo
     Ok(())
 }
 
-fn setup_cmd(agent: Agent, remove: bool, url: &str) -> Result<()> {
-    println!("{}", setup::run(agent, url, remove)?);
+fn setup_cmd(agent: Agent, remove: bool, url: Option<String>) -> Result<()> {
+    let url = app::setup_url(url)?;
+    println!("{}", setup::run(agent, &url, remove)?);
     Ok(())
 }
 

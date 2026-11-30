@@ -69,7 +69,8 @@ fn remove_path(obj: &mut Map<String, Value>, path: &[&str], value: &str) -> bool
         if obj.get(*key).and_then(Value::as_str) != Some(value) {
             return false;
         }
-        obj.remove(*key);
+        // `shift_remove` keeps the order of the other keys.
+        obj.shift_remove(*key);
         return true;
     }
     let Some(child) = obj.get_mut(*key).and_then(Value::as_object_mut) else {
@@ -79,9 +80,36 @@ fn remove_path(obj: &mut Map<String, Value>, path: &[&str], value: &str) -> bool
         return false;
     }
     if child.is_empty() {
-        obj.remove(*key);
+        obj.shift_remove(*key);
     }
     true
+}
+
+/// Shown in place of a value that is not text. Such a value can hold other data.
+const NOT_TEXT: &str = "(not a text value)";
+
+/// The value at `path` in JSON text, or why Beaver cannot read it.
+pub(super) fn json_value(text: &str, path: &[&str]) -> Result<Option<String>, &'static str> {
+    let root: Value = serde_json::from_str(text).map_err(|_| "the file is not valid JSON")?;
+    let mut node = &root;
+    for key in path {
+        let object = node
+            .as_object()
+            .ok_or("the file does not have the expected JSON objects")?;
+        let Some(child) = object.get(*key) else {
+            return Ok(None);
+        };
+        node = child;
+    }
+    Ok(Some(node.as_str().unwrap_or(NOT_TEXT).to_owned()))
+}
+
+/// The value of the top-level Beaver key in Codex TOML text.
+pub(super) fn toml_value(text: &str) -> Option<String> {
+    text.lines()
+        .take_while(|l| !l.trim_start().starts_with('['))
+        .find(|l| is_key_line(l))
+        .map(line_value)
 }
 
 /// Edits Codex TOML text with line edits. Returns the new text, or `None` if nothing changes.
@@ -119,7 +147,12 @@ fn is_key_line(line: &str) -> bool {
         .is_some_and(|rest| rest.trim_start().starts_with('='))
 }
 
+/// The text between the quotes of a key line, without a comment after it.
 fn line_value(line: &str) -> String {
-    let rhs = line.split_once('=').map_or("", |(_, v)| v);
-    rhs.trim().trim_matches('"').to_owned()
+    let rhs = line.split_once('=').map_or("", |(_, v)| v).trim();
+    ['"', '\'']
+        .iter()
+        .find_map(|&quote| rhs.strip_prefix(quote)?.split_once(quote))
+        .map_or(NOT_TEXT, |(value, _)| value)
+        .to_owned()
 }

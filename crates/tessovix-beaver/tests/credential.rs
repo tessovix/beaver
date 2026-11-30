@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::profile::spawn_writer;
 use tessovix_beaver::serve::{LocalBackend, ServeConfig, router};
+use tokio::sync::watch;
 
 const TOKEN: &str = "sk-ant-oat01-secretvalue";
 const LOCAL_MODEL: &str = "my-local-model";
@@ -52,7 +53,7 @@ async fn rig(anthropic_base: Option<&str>) -> Rig {
         salt: "salt".into(),
         prices: Prices::default(),
         rows: spawn_writer(&profile).unwrap(),
-        local: Some(LocalBackend::new(&engine_url, LOCAL_MODEL).unwrap()),
+        local: watch::channel(Some(LocalBackend::new(&engine_url, LOCAL_MODEL).unwrap())).1,
     };
     Rig {
         proxy: spawn(router(cfg)).await,

@@ -217,3 +217,69 @@ fn config_paths() {
     );
     assert!(config_path(Agent::ClaudeCode, false, &|_| None).is_err());
 }
+
+#[test]
+fn codex_value_stops_at_the_quote() {
+    for line in [
+        format!("openai_base_url = \"{URL}/v1\" # note\n"),
+        format!("openai_base_url = '{URL}/v1'\n"),
+    ] {
+        assert_eq!(edit_toml(&line, URL, false), None, "{line}");
+        assert_eq!(edit_toml(&line, URL, true).unwrap(), "", "{line}");
+    }
+}
+
+#[cfg(unix)]
+mod modes {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::*;
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn a_temporary_file_has_the_final_mode_before_the_data() {
+        let dir = tmp();
+        for (old, want) in [
+            (None, 0o600),
+            (Some(0o600), 0o600),
+            (Some(0o400), 0o400),
+            // The umask of the user does not change the mode of the old file.
+            (Some(0o666), 0o666),
+        ] {
+            let path = dir.join(format!("{want}-{}", old.is_some()));
+            let old = old.map(std::fs::Permissions::from_mode);
+            let file = create_with_mode(&path, old).unwrap();
+            assert_eq!(file.metadata().unwrap().len(), 0);
+            assert_eq!(mode(&path), want);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_config_file_is_only_for_the_user() {
+        let home = tmp();
+        go(Agent::Codex, &home, false).unwrap();
+        assert_eq!(mode(&home.join(".codex/config.toml")), 0o600);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn the_file_and_its_backup_keep_the_old_mode() {
+        for old in [0o600, 0o640, 0o666] {
+            let home = tmp();
+            let path = home.join(".codex/config.toml");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "a = 1\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(old)).unwrap();
+            go(Agent::Codex, &home, false).unwrap();
+            assert_eq!(mode(&path), old);
+            assert_eq!(mode(&home.join(".codex/config.toml.beaver-bak")), old);
+            let files = std::fs::read_dir(path.parent().unwrap()).unwrap();
+            assert_eq!(files.count(), 2, "no temporary file stays");
+            std::fs::remove_dir_all(home).unwrap();
+        }
+    }
+}

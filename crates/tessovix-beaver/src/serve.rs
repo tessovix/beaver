@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::price::Prices;
 use crate::profile::{Api, Row, extract};
@@ -19,16 +19,18 @@ use crate::usage::UsageTap;
 
 mod credential;
 mod guard;
+mod health;
 mod local;
+mod reload;
 mod run;
 
+pub use health::healthy;
 pub use local::{LocalBackend, LocalBackendError};
-pub use run::run;
+pub use reload::LocalSource;
+pub use run::{prepare, run, run_on};
 
 use guard::{Guard, Tapped};
 
-/// Default listen address of the proxy.
-pub const DEFAULT_LISTEN: &str = "127.0.0.1:4000";
 const ANTHROPIC_DEFAULT: &str = "https://api.anthropic.com";
 const OPENAI_DEFAULT: &str = "https://api.openai.com";
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
@@ -58,8 +60,9 @@ pub struct ServeConfig {
     pub salt: String,
     pub prices: Prices,
     pub rows: mpsc::Sender<Row>,
-    /// Engine of the user for one model name; `None` sends each request to the provider.
-    pub local: Option<LocalBackend>,
+    /// Engine of the user for one model name; `None` sends each request to the provider. The
+    /// sender can change the value while the proxy runs.
+    pub local: watch::Receiver<Option<LocalBackend>>,
 }
 
 impl ServeConfig {
@@ -95,7 +98,7 @@ pub fn router(cfg: ServeConfig) -> Router {
         .unwrap_or_default();
     let st = Arc::new(Inner { cfg, http });
     Router::new()
-        .route("/_beaver/health", get(|| async { "ok" }))
+        .route(health::HEALTH_PATH, get(|| async { "ok" }))
         .route("/v1/messages", post(messages))
         .route("/v1/responses", post(responses))
         .route("/v1/chat/completions", post(chat))
@@ -187,7 +190,8 @@ async fn forward(
     };
     let session_hdr =
         header_str(&headers, "session_id").or_else(|| header_str(&headers, "x-session-id"));
-    let value = (api.is_some() || st.cfg.local.is_some())
+    let has_local = st.cfg.local.borrow().is_some();
+    let value = (api.is_some() || has_local)
         .then(|| serde_json::from_slice::<Value>(&body).ok())
         .flatten();
     let features = api.map(|api| {
@@ -195,7 +199,8 @@ async fn forward(
         (api, features.unwrap_or_default())
     });
     // The token count routes have no profile row, but they carry the prompt too.
-    let local = st.cfg.local.as_ref().and_then(|local| {
+    // The borrow of the setting ends with this statement, before any `.await`.
+    let local = st.cfg.local.borrow().as_ref().and_then(|local| {
         let model = value.as_ref()?.get("model")?.as_str()?;
         local.target(&method, uri.path(), model)
     });
