@@ -17,9 +17,19 @@ const SECURITY_HEADERS: [(HeaderName, &str); 4] = [
     (header::CACHE_CONTROL, "no-store"),
 ];
 
-/// Refuses a request that is not local or not a `GET`, and adds the security headers.
+/// The only routes that accept a `POST`.
+const POST_PATHS: [&str; 4] = [
+    "/api/agents/preview",
+    "/api/agents/apply",
+    "/api/settings",
+    "/api/autostart",
+];
+
+/// Refuses a request that is not local, or has a method or origin that is not permitted, and
+/// adds the security headers.
 pub(super) async fn guard(State(port): State<u16>, request: Request, next: Next) -> Response {
-    let mut response = match refusal(request.method(), request.headers(), port) {
+    let path = request.uri().path();
+    let mut response = match refusal(request.method(), path, request.headers(), port) {
         Some((status, message)) => {
             tracing::warn!(
                 status = status.as_u16(),
@@ -38,17 +48,36 @@ pub(super) async fn guard(State(port): State<u16>, request: Request, next: Next)
     response
 }
 
-/// The reason to refuse a request, if there is one.
-fn refusal(method: &Method, headers: &HeaderMap, port: u16) -> Option<(StatusCode, &'static str)> {
-    let mut hosts = headers.get_all(header::HOST).iter();
-    let local = match (hosts.next(), hosts.next()) {
-        (Some(host), None) => host.to_str().is_ok_and(|h| is_local_host(h, port)),
-        _ => false,
-    };
-    if !local {
-        return Some((StatusCode::FORBIDDEN, "the Host header is not local"));
+/// The value of a header that occurs exactly one time, as text.
+pub(super) fn single(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&str> {
+    let mut values = headers.get_all(name).iter();
+    match (values.next(), values.next()) {
+        (Some(value), None) => value.to_str().ok(),
+        _ => None,
     }
-    (method != Method::GET).then_some((StatusCode::METHOD_NOT_ALLOWED, "only GET is permitted"))
+}
+
+/// The reason to refuse a request, if there is one.
+fn refusal(
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    port: u16,
+) -> Option<(StatusCode, &'static str)> {
+    let Some(host) = single(headers, header::HOST).filter(|h| is_local_host(h, port)) else {
+        return Some((StatusCode::FORBIDDEN, "the Host header is not local"));
+    };
+    if method == Method::GET {
+        return None;
+    }
+    if method != Method::POST || !POST_PATHS.contains(&path) {
+        let status = StatusCode::METHOD_NOT_ALLOWED;
+        return Some((status, "the method is not permitted"));
+    }
+    // A browser sends the origin with each `POST`. Another web page has a different origin.
+    let same = single(headers, header::ORIGIN)
+        .is_some_and(|origin| origin.strip_prefix("http://") == Some(host));
+    (!same).then_some((StatusCode::FORBIDDEN, "the Origin header is not this page"))
 }
 
 /// True if `host` is a local name with the port of the server.

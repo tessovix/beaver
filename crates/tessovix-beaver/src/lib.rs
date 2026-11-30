@@ -1,13 +1,16 @@
 //! Beaver: a token meter and a local proxy for coding agents.
 
+pub mod app;
 pub mod autostart;
 pub mod browser;
 pub mod meter;
 pub mod paths;
+pub mod ports;
 pub mod price;
 pub mod profile;
 pub mod report;
 pub mod serve;
+pub mod settings;
 pub mod setup;
 pub mod ui;
 pub mod usage;

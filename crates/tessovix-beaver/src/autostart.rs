@@ -100,6 +100,15 @@ fn set_windows(on: bool) -> Result<String> {
         run_cmd("taskkill.exe", &taskkill_args())?;
         return Ok("Autostart is off. The background proxy is stopped.".to_owned());
     }
+    let (dir, bin) = windowless_exe()?;
+    let out = run_cmd("reg.exe", &reg_add_args(&run_value(&dir)))?;
+    check(&out, "reg.exe add")?;
+    spawn_detached(&bin)?;
+    Ok("Autostart is on. Beaver now runs in the background.".to_owned())
+}
+
+/// The directory of this program and the path of `beaverw.exe` in it, which must exist.
+fn windowless_exe() -> Result<(PathBuf, PathBuf)> {
     let exe = std::env::current_exe().context("cannot find the path of beaver.exe")?;
     let dir = exe
         .parent()
@@ -108,10 +117,7 @@ fn set_windows(on: bool) -> Result<String> {
     if !bin.is_file() {
         bail!("{} not found next to beaver.exe", bin.display());
     }
-    let out = run_cmd("reg.exe", &reg_add_args(&run_value(dir)))?;
-    check(&out, "reg.exe add")?;
-    spawn_detached(&bin)?;
-    Ok("Autostart is on. Beaver now runs in the background.".to_owned())
+    Ok((dir.to_path_buf(), bin))
 }
 
 #[cfg(windows)]
@@ -146,26 +152,38 @@ fn set_systemd(on: bool) -> Result<String> {
     let path = unit_path(&env_var)?;
     if !on {
         systemctl(&["disable", "--now", UNIT_NAME])?;
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(e).with_context(|| format!("cannot delete {}", path.display()));
-            }
-        }
+        remove_unit(&path)?;
         return Ok("Autostart is off.".to_owned());
     }
+    write_unit(&path)?;
+    systemctl(&["daemon-reload"])?;
+    systemctl(&["enable", "--now", UNIT_NAME])?;
+    Ok(format!("Autostart is on. Unit file: {}", path.display()))
+}
+
+/// Writes the unit file that runs this program.
+fn write_unit(path: &Path) -> Result<()> {
     let exe = std::env::current_exe().context("cannot find the path of beaver")?;
     let dir = path
         .parent()
         .ok_or_else(|| anyhow!("unit path has no parent"))?;
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    std::fs::write(&path, systemd_unit(&exe))
-        .with_context(|| format!("cannot write {}", path.display()))?;
-    systemctl(&["daemon-reload"])?;
-    systemctl(&["enable", "--now", UNIT_NAME])?;
-    Ok(format!("Autostart is on. Unit file: {}", path.display()))
+    std::fs::write(path, systemd_unit(&exe))
+        .with_context(|| format!("cannot write {}", path.display()))
 }
+
+fn remove_unit(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| format!("cannot delete {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+mod login;
+
+pub use login::{LoginStart, SystemLogin, is_enabled, register};
 
 #[cfg(test)]
 mod tests {

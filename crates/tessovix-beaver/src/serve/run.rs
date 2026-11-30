@@ -1,19 +1,28 @@
 //! Start of the proxy: files and listener.
 
+use std::path::PathBuf;
+
 use anyhow::Context as _;
+use axum::Router;
 use tokio::net::TcpListener;
 
-use super::{LocalBackend, ServeConfig, router};
+use super::reload::{RELOAD_EVERY, watch_local};
+use super::{LocalSource, ServeConfig, router};
 use crate::paths::{data_dir, default_profile_path, load_or_create_salt};
 use crate::price::Prices;
 use crate::profile::spawn_writer;
 
 /// Runs the proxy on `listen` until it stops. `profile` defaults to `<data dir>/profile.jsonl`.
-pub async fn run(
-    listen: &str,
-    profile: Option<std::path::PathBuf>,
-    local: Option<LocalBackend>,
-) -> anyhow::Result<()> {
+pub async fn run(listen: &str, profile: Option<PathBuf>, local: LocalSource) -> anyhow::Result<()> {
+    let app = prepare(profile, local)?;
+    let listener = TcpListener::bind(listen)
+        .await
+        .with_context(|| format!("cannot listen on {listen}"))?;
+    run_on(listener, app).await
+}
+
+/// Opens the files of the proxy and builds its router. Call it in a Tokio runtime.
+pub fn prepare(profile: Option<PathBuf>, local: LocalSource) -> anyhow::Result<Router> {
     let dir = data_dir().ok_or_else(|| {
         anyhow::anyhow!("cannot find data dir: set XDG_DATA_HOME or HOME (LOCALAPPDATA on Windows)")
     })?;
@@ -21,22 +30,24 @@ pub async fn run(
     let salt = load_or_create_salt(&dir).context("cannot read or create install salt")?;
     let rows = spawn_writer(&path).context("cannot open profile file")?;
     let (anthropic_base, openai_base) = ServeConfig::bases_from_env();
-    let cfg = ServeConfig {
+    let local = watch_local(local, RELOAD_EVERY).context("cannot load the local model setting")?;
+    if let Some(local) = local.borrow().as_ref() {
+        tracing::info!(model = local.model(), url = %local.base(), "local model on");
+    }
+    tracing::info!(profile = %path.display(), "request profile");
+    Ok(router(ServeConfig {
         anthropic_base,
         openai_base,
         salt,
         prices: Prices::load(&dir),
         rows,
         local,
-    };
-    if let Some(local) = &cfg.local {
-        tracing::info!(model = local.model(), url = %local.base(), "local model on");
-    }
-    let listener = TcpListener::bind(listen)
-        .await
-        .with_context(|| format!("cannot listen on {listen}"))?;
-    tracing::info!(%listen, profile = %path.display(), "beaver serving");
-    axum::serve(listener, router(cfg))
-        .await
-        .context("server error")
+    }))
+}
+
+/// Serves the proxy router `app` on `listener` until it stops.
+pub async fn run_on(listener: TcpListener, app: Router) -> anyhow::Result<()> {
+    let listen = listener.local_addr().context("cannot read the address")?;
+    tracing::info!(%listen, "beaver serving");
+    axum::serve(listener, app).await.context("server error")
 }

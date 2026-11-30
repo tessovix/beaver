@@ -1,4 +1,4 @@
-//! Data directory, profile path and install salt.
+//! Data and config directories, profile path and install salt.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,7 +11,24 @@ pub fn data_dir() -> Option<PathBuf> {
     data_dir_with(cfg!(windows), &non_empty_env)
 }
 
+/// Config dir: `%APPDATA%\beaver` on Windows; else `$XDG_CONFIG_HOME/beaver` or
+/// `~/.config/beaver`. `None` if no base variable is set.
+pub fn config_dir() -> Option<PathBuf> {
+    config_dir_with(cfg!(windows), &non_empty_env)
+}
+
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+fn config_dir_with(windows: bool, env: Env) -> Option<PathBuf> {
+    let base = if windows {
+        PathBuf::from(env("APPDATA")?)
+    } else {
+        env("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config")))?
+    };
+    Some(base.join("beaver"))
+}
 
 fn data_dir_with(windows: bool, env: Env) -> Option<PathBuf> {
     let base = if windows {
@@ -88,6 +105,30 @@ mod tests {
             data_dir_with(false, &home),
             Some(PathBuf::from("/h/.local/share/beaver"))
         );
+    }
+
+    #[test]
+    fn windows_config_dir_uses_appdata_only() {
+        let env = env_of(&[("APPDATA", r"C:\Users\a\AppData\Roaming"), ("HOME", "/h")]);
+        let want = PathBuf::from(r"C:\Users\a\AppData\Roaming").join("beaver");
+        assert_eq!(config_dir_with(true, &env), Some(want));
+        let home = env_of(&[("HOME", "/h")]);
+        assert_eq!(config_dir_with(true, &home), None);
+    }
+
+    #[test]
+    fn unix_config_dir_prefers_xdg_then_home() {
+        let xdg = env_of(&[("XDG_CONFIG_HOME", "/x/c"), ("HOME", "/h")]);
+        assert_eq!(
+            config_dir_with(false, &xdg),
+            Some(PathBuf::from("/x/c/beaver"))
+        );
+        let home = env_of(&[("HOME", "/h")]);
+        assert_eq!(
+            config_dir_with(false, &home),
+            Some(PathBuf::from("/h/.config/beaver"))
+        );
+        assert_eq!(config_dir_with(false, &env_of(&[])), None);
     }
 
     #[test]

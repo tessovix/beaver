@@ -14,7 +14,7 @@ use axum::routing::post;
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::profile::{Row, spawn_writer};
 use tessovix_beaver::serve::{ServeConfig, router};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;
 
 const SSE: [&str; 3] = [
@@ -91,7 +91,7 @@ async fn rig() -> Rig {
         salt: "salt".into(),
         prices: Prices::default(),
         rows: spawn_writer(&profile).unwrap(),
-        local: None,
+        local: watch::channel(None).1,
     };
     Rig {
         proxy: spawn(router(cfg)).await,

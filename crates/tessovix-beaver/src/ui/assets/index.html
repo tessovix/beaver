@@ -4,16 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>Beaver meter</title>
+  <title>Beaver</title>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <header class="top">
-    <h1>Beaver meter</h1>
-    <p>Claude Code logs on this machine. The report stays on this machine.</p>
+    <h1>Beaver</h1>
+    <p>This page runs on this machine. The report stays on this machine.</p>
+    <nav class="views" aria-label="Views">
+      <button type="button" data-view="overview" aria-current="page">Overview</button>
+      <button type="button" data-view="agents">Agents</button>
+      <button type="button" data-view="settings">Settings</button>
+    </nav>
   </header>
 
   <main>
+    <noscript><p>This page needs JavaScript. You can also run <code>beaver meter</code>.</p></noscript>
+
+    <div id="view-overview">
+    <p class="hint">Tokens and cost from the Claude Code logs.</p>
     <form id="filter" class="filter">
       <fieldset>
         <legend>Period</legend>
@@ -29,7 +38,6 @@
     </form>
 
     <p id="status" role="status"></p>
-    <noscript><p>This page needs JavaScript. You can also run <code>beaver meter</code>.</p></noscript>
 
     <div id="report" hidden>
       <dl id="tiles" class="tiles"></dl>
@@ -65,7 +73,69 @@
         <ul id="notes"></ul>
       </section>
     </div>
+    </div>
+
+    <div id="view-agents" hidden>
+      <h2>Agents</h2>
+      <p id="agents-status" class="message" role="status" tabindex="-1"></p>
+      <p id="agents-url" class="hint"></p>
+      <section id="preview" class="card" aria-labelledby="preview-title" hidden>
+        <h3 id="preview-title" tabindex="-1">Change</h3>
+        <dl id="preview-change" class="facts"></dl>
+        <p id="preview-note"></p>
+        <div class="actions">
+          <button type="button" id="preview-confirm" class="primary">Confirm</button>
+          <button type="button" id="preview-cancel">Cancel</button>
+        </div>
+      </section>
+      <div id="agents" class="cards"></div>
+    </div>
+
+    <div id="view-settings" hidden>
+      <h2>Settings</h2>
+      <p id="settings-status" class="message" role="status"></p>
+      <div id="settings-body" hidden>
+        <form id="settings" class="settings">
+          <label>Proxy port
+            <input type="number" name="port" min="1024" max="65535" required
+              aria-describedby="port-note">
+          </label>
+          <p id="port-note" class="hint"></p>
+          <label>Web page port
+            <input type="number" name="ui_port" min="1024" max="65535" required
+              aria-describedby="ui-port-note">
+          </label>
+          <p id="ui-port-note" class="hint"></p>
+          <p class="hint">The two ports must be different. A change of a port applies after a
+            restart of Beaver. After a proxy port change, connect each agent again.</p>
+          <label>Local model: engine address
+            <input type="text" name="url" maxlength="2048" autocomplete="off" spellcheck="false"
+              aria-describedby="local-hint">
+          </label>
+          <label>Local model: name
+            <input type="text" name="model" maxlength="200" autocomplete="off" spellcheck="false"
+              aria-describedby="local-hint">
+          </label>
+          <p id="local-hint" class="hint">Start the address with the scheme, such as http. Keep
+            both fields empty for no local model. A change applies in some seconds. The local model
+            flags and variables of the command line replace these fields.</p>
+          <div class="actions"><button type="submit" class="primary">Save</button></div>
+        </form>
+        <p id="settings-path" class="hint"></p>
+
+        <h3>Start at login</h3>
+        <label class="toggle"><input type="checkbox" id="autostart">
+          <span>Start the Beaver proxy at login</span></label>
+        <p id="autostart-note" class="hint"></p>
+
+        <h3>Proxy</h3>
+        <p id="proxy-state"></p>
+        <p id="page-state"></p>
+      </div>
+    </div>
   </main>
   <script src="/app.js" defer></script>
+  <script src="/agents.js" defer></script>
+  <script src="/settings.js" defer></script>
 </body>
 </html>

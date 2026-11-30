@@ -13,6 +13,7 @@ use axum::routing::post;
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::profile::{Row, spawn_writer};
 use tessovix_beaver::serve::{LocalBackend, ServeConfig, router};
+use tokio::sync::watch;
 
 type Seen = Arc<Mutex<Vec<(HeaderMap, Bytes, String)>>>;
 
@@ -59,23 +60,28 @@ struct Rig {
     proxy: String,
     frontier: Seen,
     profile: std::path::PathBuf,
+    /// Changes the local model while the proxy runs.
+    local: watch::Sender<Option<LocalBackend>>,
 }
 
 async fn rig(local_url: String) -> Rig {
     let (frontier_url, frontier) = upstream().await;
     let profile = std::env::temp_dir().join(format!("beaver-local-{}.jsonl", uuid::Uuid::new_v4()));
+    let backend = LocalBackend::new(&local_url, "my-local-model").unwrap();
+    let (sender, receiver) = watch::channel(Some(backend));
     let cfg = ServeConfig {
         anthropic_base: frontier_url.clone(),
         openai_base: frontier_url,
         salt: "salt".into(),
         prices: Prices::default(),
         rows: spawn_writer(&profile).unwrap(),
-        local: Some(LocalBackend::new(&local_url, "my-local-model").unwrap()),
+        local: receiver,
     };
     Rig {
         proxy: spawn(router(cfg)).await,
         frontier,
         profile,
+        local: sender,
     }
 }
 
@@ -199,6 +205,28 @@ async fn a_dead_local_engine_keeps_a_token_count_on_the_machine() {
     let resp = call(&r.proxy, "/v1/messages/count_tokens", "my-local-model").await;
     assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
     assert!(r.frontier.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_changed_local_value_applies_without_a_restart() {
+    let (first_url, first) = upstream().await;
+    let (second_url, second) = upstream().await;
+    let r = rig(first_url).await;
+    let send = |model: &'static str| async {
+        let response = chat(&r.proxy, model).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        response.bytes().await.unwrap();
+    };
+    send("my-local-model").await;
+    let backend = LocalBackend::new(&second_url, "other-model").unwrap();
+    r.local.send(Some(backend)).unwrap();
+    send("other-model").await;
+    send("my-local-model").await;
+    r.local.send(None).unwrap();
+    send("other-model").await;
+    assert_eq!(first.lock().unwrap().len(), 1);
+    assert_eq!(second.lock().unwrap().len(), 1);
+    assert_eq!(r.frontier.lock().unwrap().len(), 2);
 }
 
 #[test]

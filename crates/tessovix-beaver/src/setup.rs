@@ -1,12 +1,13 @@
 //! `beaver setup`: point a coding agent at the Beaver proxy by editing its config file.
 
+use std::fs::{File, OpenOptions, Permissions};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 
-/// Default proxy URL that agents use.
-pub const DEFAULT_URL: &str = "http://127.0.0.1:4000";
 const BACKUP_SUFFIX: &str = "beaver-bak";
 const CODEX_KEY: &str = "openai_base_url";
 const CLAUDE_PATH: [&str; 2] = ["env", "ANTHROPIC_BASE_URL"];
@@ -14,7 +15,8 @@ const OPENCODE_PATH: [&str; 4] = ["providers", "anthropic", "settings", "baseURL
 const OPENCODE_SCHEMA: &str = "https://opencode.ai/config.json";
 
 /// A coding agent that Beaver can configure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Agent {
     /// Claude Code.
     ClaudeCode,
@@ -25,7 +27,11 @@ pub enum Agent {
 }
 
 impl Agent {
-    fn display(self) -> &'static str {
+    /// Each agent, in the order that Beaver shows them.
+    pub const ALL: [Agent; 3] = [Agent::ClaudeCode, Agent::Codex, Agent::Opencode];
+
+    /// The name of the agent for the user.
+    pub fn name(self) -> &'static str {
         match self {
             Agent::ClaudeCode => "Claude Code",
             Agent::Codex => "Codex",
@@ -34,7 +40,8 @@ impl Agent {
     }
 }
 
-type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+/// Reads one environment variable. The caller gives it, so that tests use invented values.
+pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
@@ -62,6 +69,13 @@ pub fn config_path(agent: Agent, windows: bool, env: Env) -> Result<PathBuf> {
     })
 }
 
+/// The backup file of the config file at `path`.
+fn backup_path(path: &Path) -> PathBuf {
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(format!(".{BACKUP_SUFFIX}"));
+    PathBuf::from(backup)
+}
+
 /// Writes `data` to `path` through a temp file in the same dir. Makes a backup of an existing
 /// file first, if no backup exists.
 fn write_with_backup(path: &Path, data: &str) -> Result<()> {
@@ -73,23 +87,55 @@ fn write_with_backup(path: &Path, data: &str) -> Result<()> {
     tmp_name.push(format!(".beaver-tmp-{}", uuid::Uuid::new_v4().simple()));
     let tmp = dir.join(tmp_name);
     if path.exists() {
-        let mut bak = path.as_os_str().to_owned();
-        bak.push(format!(".{BACKUP_SUFFIX}"));
-        let bak = PathBuf::from(bak);
+        let bak = backup_path(path);
         if !bak.exists() {
             std::fs::copy(path, &bak)
                 .with_context(|| format!("cannot write backup {}", bak.display()))?;
         }
     }
-    std::fs::write(&tmp, data).with_context(|| format!("cannot write {}", tmp.display()))?;
-    if let Ok(meta) = std::fs::metadata(path) {
-        // Keep the mode of the old file (it can hold secrets).
-        std::fs::set_permissions(&tmp, meta.permissions()).ok();
+    // Keep the mode of the old file (it can hold secrets).
+    let old = match std::fs::metadata(path) {
+        Ok(meta) => Some(meta.permissions()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let mut file =
+        create_with_mode(&tmp, old).with_context(|| format!("cannot create {}", tmp.display()))?;
+    let written = file
+        .write_all(data.as_bytes())
+        .with_context(|| format!("cannot write {}", tmp.display()));
+    // Windows cannot rename an open file.
+    drop(file);
+    written
+        .and_then(|()| {
+            std::fs::rename(&tmp, path)
+                .with_context(|| format!("cannot replace {}", path.display()))
+        })
+        .inspect_err(|_| {
+            std::fs::remove_file(&tmp).ok();
+        })
+}
+
+/// Creates the empty file `path` with its final mode: the mode of the `old` file, or else (Unix)
+/// a mode that permits only the user. The data goes in after this step.
+fn create_with_mode(path: &Path, old: Option<Permissions>) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
     }
-    std::fs::rename(&tmp, path).map_err(|e| {
-        std::fs::remove_file(&tmp).ok();
-        anyhow!("cannot replace {}: {e}", path.display())
-    })
+    let file = options.open(path)?;
+    // The umask can remove bits at the creation, so set the old mode again.
+    if let Some(old) = old
+        && let Err(e) = file.set_permissions(old)
+    {
+        drop(file);
+        std::fs::remove_file(path).ok();
+        return Err(e);
+    }
+    Ok(file)
 }
 
 fn read_optional(path: &Path) -> Result<Option<String>> {
@@ -106,71 +152,15 @@ pub fn run(agent: Agent, url: &str, remove: bool) -> Result<String> {
 }
 
 fn run_with(agent: Agent, url: &str, remove: bool, windows: bool, env: Env) -> Result<String> {
-    let url = url.trim_end_matches('/');
-    let path = config_path(agent, windows, env)?;
-    if agent == Agent::Opencode && !path.exists() && path.with_extension("jsonc").exists() {
-        bail!(
-            "found {} but no .json file; Beaver cannot edit JSONC. Add \
-             providers.anthropic.settings.baseURL = \"{url}\" by hand.",
-            path.with_extension("jsonc").display()
-        );
-    }
-    let existing = read_optional(&path)?;
-    let (key, value, new_text) = match agent {
-        Agent::ClaudeCode => (
-            CLAUDE_PATH.join("."),
-            url.to_owned(),
-            edit_json(existing.as_deref(), &CLAUDE_PATH, url, remove, None)?,
-        ),
-        Agent::Opencode => (
-            OPENCODE_PATH.join("."),
-            url.to_owned(),
-            edit_json(
-                existing.as_deref(),
-                &OPENCODE_PATH,
-                url,
-                remove,
-                Some(OPENCODE_SCHEMA),
-            )?,
-        ),
-        Agent::Codex => (
-            CODEX_KEY.to_owned(),
-            format!("{url}/v1"),
-            edit_toml(existing.as_deref().unwrap_or(""), url, remove),
-        ),
-    };
-    if agent == Agent::ClaudeCode && !remove {
-        api_key::require(existing.as_deref(), &path, env)?;
-    }
-    let name = agent.display();
-    let Some(text) = new_text else {
-        return Ok(if remove {
-            format!("Nothing to remove in {}.", path.display())
-        } else {
-            format!(
-                "{name} already uses Beaver ({key} = {value} in {}).",
-                path.display()
-            )
-        });
-    };
-    write_with_backup(&path, &text)?;
-    if remove {
-        return Ok(format!(
-            "Removed {key} in {}.\nRestart {name} to stop using Beaver.",
-            path.display()
-        ));
-    }
-    Ok(format!(
-        "Set {key} = {value} in {}.\nRestart {name} to use Beaver.\n\
-         Beaver must run: start `beaver serve` or run `beaver autostart on`.",
-        path.display()
-    ))
+    apply(&plan(agent, url, remove, windows, env)?)
 }
 
 mod api_key;
 mod edit;
+mod plan;
 
 pub use edit::{edit_json, edit_toml};
+pub use plan::{Plan, State, Status, apply, plan, status};
 
 #[cfg(test)]
 mod tests;

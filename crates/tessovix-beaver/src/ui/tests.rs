@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "test code")]
 
-use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::http::header;
 use reqwest::{Client, Method, Response};
@@ -8,7 +8,11 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use super::guard::is_local_host;
-use super::{APP_CSS, APP_JS, INDEX_HTML, parse_listen, router};
+use super::harness::{TempDir, free_port};
+use super::manage::Manage;
+use super::{
+    AGENTS_JS, APP_CSS, APP_JS, INDEX_HTML, Machine, RunInfo, SETTINGS_JS, parse_listen, router,
+};
 use crate::meter::Source;
 use crate::price::Prices;
 
@@ -16,14 +20,6 @@ const SECRET: &str = "SECRET-MARKER-5e0a";
 /// Time of each invented line. [`ALL_DAYS`] holds it for ten years.
 const LINE_TIME: &str = "2026-11-20T10:00:00Z";
 const ALL_DAYS: &str = "days=3650";
-
-struct TempDir(PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 fn assistant(id: &str, cwd: &str) -> String {
     let line = json!({
@@ -55,9 +51,7 @@ struct Server {
 
 impl Server {
     async fn start() -> Self {
-        let logs =
-            TempDir(std::env::temp_dir().join(format!("beaver-ui-{}", uuid::Uuid::new_v4())));
-        std::fs::create_dir_all(&logs.0).unwrap();
+        let logs = TempDir::new();
         let cwd = format!("/w/{SECRET}/alpha");
         let text = [
             assistant("m1", &cwd),
@@ -69,7 +63,16 @@ impl Server {
         let source = Source::new(vec![logs.0.clone()], Prices::default());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move { axum::serve(listener, router(source, port)).await });
+        // The report routes never read the settings.
+        let machine = Machine::system(logs.0.join("settings.json"));
+        let run = RunInfo {
+            own_port: None,
+            start_port: free_port().await,
+            proxy_override: None,
+            ui_override: None,
+        };
+        let manage = Arc::new(Manage::new(machine, run, port));
+        tokio::spawn(async move { axum::serve(listener, router(source, manage)).await });
         Self { port, logs }
     }
 
@@ -146,6 +149,8 @@ async fn page_and_files_have_the_security_headers() {
         ("/", "text/html"),
         ("/app.css", "text/css"),
         ("/app.js", "text/javascript"),
+        ("/agents.js", "text/javascript"),
+        ("/settings.js", "text/javascript"),
     ] {
         let response = server.get(path).await;
         assert_eq!(response.status(), 200, "{path}");
@@ -237,7 +242,7 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
     for forbidden in ["<style", " style=", "<script>", " onclick=", " onload="] {
         assert!(!INDEX_HTML.contains(forbidden), "{forbidden}");
     }
-    for asset in [INDEX_HTML, APP_CSS, APP_JS] {
+    for asset in [INDEX_HTML, APP_CSS, APP_JS, AGENTS_JS, SETTINGS_JS] {
         for forbidden in ["http://", "https://", "@import", "innerHTML"] {
             assert!(!asset.contains(forbidden), "{forbidden}");
         }
