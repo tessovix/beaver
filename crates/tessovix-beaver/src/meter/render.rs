@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
+use super::parse::UNKNOWN;
 use super::rows::{Group, Summary};
+use super::time::format_utc;
 
 /// The summary as indented JSON.
 pub fn to_json(summary: &Summary) -> Result<String, serde_json::Error> {
@@ -17,6 +19,7 @@ pub fn to_text(summary: &Summary) -> String {
     groups(&mut out, summary);
     sessions(&mut out, summary);
     tools(&mut out, summary);
+    quota(&mut out, summary);
     footer(&mut out, summary);
     out
 }
@@ -27,6 +30,11 @@ fn percent(share: f64) -> String {
 
 fn money(cost: Option<f64>) -> String {
     cost.map_or_else(|| "-".to_owned(), |c| format!("${c:.4}"))
+}
+
+/// A count, or "-" if the logs do not record it.
+fn known(count: Option<u64>) -> String {
+    count.map_or_else(|| "-".to_owned(), |n| n.to_string())
 }
 
 fn totals(out: &mut String, s: &Summary) {
@@ -118,10 +126,37 @@ fn tools(out: &mut String, s: &Summary) {
         let _ = writeln!(
             out,
             "{:<40}{:>8}{:>8}{:>20}",
-            t.name, t.calls, t.errors, t.est_result_tokens
+            t.name,
+            t.calls,
+            known(t.errors),
+            t.est_result_tokens
         );
     }
-    let _ = writeln!(out, "failure loops: {}", s.failure_loops);
+    let _ = writeln!(out, "failure loops: {}", known(s.failure_loops));
+}
+
+/// One block for each quota snapshot.
+fn quota(out: &mut String, s: &Summary) {
+    for q in &s.quota {
+        let _ = writeln!(out, "\nquota (observed {})", format_utc(q.observed_at));
+        let plan = q.plan.as_deref().unwrap_or(UNKNOWN);
+        let _ = writeln!(out, "limit: {}, plan: {plan}", q.limit);
+        let _ = writeln!(
+            out,
+            "{:<10}{:>10}{:>8}{:>24}",
+            "window", "minutes", "used", "resets"
+        );
+        for w in &q.windows {
+            let reset = w.resets_at.map_or_else(|| "-".to_owned(), format_utc);
+            let _ = writeln!(
+                out,
+                "{:<10}{:>10}{:>8}{reset:>24}",
+                w.window,
+                known(w.window_minutes),
+                format!("{:.1}%", w.used_percent),
+            );
+        }
+    }
 }
 
 fn footer(out: &mut String, s: &Summary) {
@@ -134,6 +169,13 @@ fn footer(out: &mut String, s: &Summary) {
         );
     }
     let _ = writeln!(out, "skipped lines: {}", s.skipped_lines);
+    if s.compressed_files > 0 {
+        let _ = writeln!(
+            out,
+            "NOTE: Compressed log files that Beaver did not read: {}. The numbers can be too low.",
+            s.compressed_files
+        );
+    }
     if !s.unpriced_models.is_empty() {
         let names = s.unpriced_models.join(", ");
         let _ = writeln!(out, "models with no price: {names}");

@@ -7,19 +7,11 @@ use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
 use crate::price::{Price, Prices};
 
-const TOKEN_TYPES: [&str; 5] = [
-    "new input",
-    "5 min write",
-    "1 h write",
-    "cache read",
-    "output",
-];
 /// A 1 hour cache write costs this number of times the input price.
 const WRITE_1H_FACTOR: f64 = 2.0;
 const TOP_SESSIONS: usize = 10;
 const SESSION_ID_CHARS: usize = 8;
 const CHARS_PER_TOKEN: u64 = 4;
-const NOTE: &str = "Costs are list price estimates. Token counts of tool results are estimates.";
 
 /// Running sum of a group of requests.
 #[derive(Default)]
@@ -113,6 +105,8 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         sessions.entry(session).or_default();
     }
     let count = |keep: fn(&Request) -> bool| records.requests().filter(|r| keep(r)).count() as u64;
+    let format = records.format;
+    let failures = format.records_tool_failures();
     let totals = Totals {
         sessions: sessions.len() as u64,
         requests: all.requests,
@@ -120,7 +114,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         cost_usd: all.cost.iter().sum(),
     };
     Summary {
-        token_types: token_types(&all),
+        token_types: token_types(&all, format.token_types()),
         cache_hit_share: all.cache_hit_share(),
         models: model_rows(models),
         main: main.group(),
@@ -128,7 +122,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         top_sessions: top_sessions(sessions, records),
         tools: tool_rows(records),
         totals,
-        failure_loops: records.failure_loops,
+        failure_loops: failures.then_some(records.failure_loops),
         non_standard_speed_requests: count(|r| r.other_speed),
         multi_iteration_requests: count(|r| r.many_iterations),
         unpriced_models: unpriced.into_iter().collect(),
@@ -136,22 +130,27 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         unreadable_files: records.unreadable_files,
         skipped_lines: records.skipped_lines,
         entry_cap_reached: records.cap_reached,
-        note: NOTE,
+        compressed_files: records.compressed_files,
+        quota: records.quotas.list(),
+        note: format.note(),
     }
 }
 
-fn token_types(all: &Sum) -> Vec<TokenType> {
+/// One row for each token type that has a name in the format.
+fn token_types(all: &Sum, names: [Option<&'static str>; 5]) -> Vec<TokenType> {
     let total_tokens = all.tokens.total() as f64;
     let total_cost: f64 = all.cost.iter().sum();
-    TOKEN_TYPES
-        .iter()
-        .zip(all.tokens.0.iter().zip(all.cost))
-        .map(|(&name, (&tokens, cost_usd))| TokenType {
-            name,
-            tokens,
-            token_share: share(tokens as f64, total_tokens),
-            cost_usd,
-            cost_share: share(cost_usd, total_cost),
+    names
+        .into_iter()
+        .zip(all.tokens.0.into_iter().zip(all.cost))
+        .filter_map(|(name, (tokens, cost_usd))| {
+            Some(TokenType {
+                name: name?,
+                tokens,
+                token_share: share(tokens as f64, total_tokens),
+                cost_usd,
+                cost_share: share(cost_usd, total_cost),
+            })
         })
         .collect()
 }
@@ -186,7 +185,7 @@ fn top_sessions(sessions: BTreeMap<&str, Sum>, records: &Records) -> Vec<Session
     all.into_iter()
         .take(TOP_SESSIONS)
         .map(|(id, sum)| SessionRow {
-            session: id.chars().take(SESSION_ID_CHARS).collect(),
+            session: records.format.short_session(id, SESSION_ID_CHARS),
             requests: sum.requests,
             prompts: records.prompts.get(id).copied().unwrap_or(0),
             cost_usd: sum.cost_usd(),
@@ -209,13 +208,15 @@ fn tool_rows(records: &Records) -> Vec<ToolRow> {
             .get(id)
             .map_or(UNKNOWN, |c| c.name.as_str());
         let row = tools.entry(name).or_default();
-        row.errors += u64::from(result.is_error);
+        *row.errors.get_or_insert(0) += u64::from(result.is_error);
         row.est_result_tokens = row.est_result_tokens.saturating_add(result.chars);
     }
+    let failures = records.format.records_tool_failures();
     let mut rows: Vec<ToolRow> = tools
         .into_iter()
         .map(|(name, row)| ToolRow {
             name: name.to_owned(),
+            errors: failures.then(|| row.errors.unwrap_or(0)),
             est_result_tokens: row.est_result_tokens / CHARS_PER_TOKEN,
             ..row
         })

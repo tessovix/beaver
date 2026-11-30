@@ -15,7 +15,7 @@ cargo build --release -p tessovix-beaver
 | Command | Meaning |
 |---|---|
 | `beaver` | Start the proxy and the web page in one process, and open the browser |
-| `beaver meter` | Tokens and cost from the local Claude Code logs |
+| `beaver meter` | Tokens and cost from the local Claude Code or Codex logs |
 | `beaver ui` | The web page without the proxy |
 | `beaver serve` | Local proxy that records one row for each request, with no content |
 | `beaver setup claude-code\|codex\|opencode` | Point an agent at the proxy; `--remove` undoes it |
@@ -50,32 +50,59 @@ file that setup makes.
 
 ## Token meter
 
-`beaver meter` reads the Claude Code session logs on your machine. It shows where the tokens and
-the money go. It does not use the network.
+`beaver meter` reads the session logs of Claude Code or Codex on your machine. It shows where the
+tokens and the money go. It does not use the network.
 
 ```bash
 beaver meter --days 7
+beaver meter --agent codex --days 7
 ```
 
 | Option | Meaning |
 |---|---|
+| `--agent NAME` | `claude-code` (default) or `codex`. Beaver cannot read the logs of `opencode` yet |
 | `--days N` | Count the last N days (default 30) |
 | `--project TEXT` | Count the lines whose working directory contains TEXT |
 | `--dir PATH` | Read only this log directory |
 | `--json` | Print JSON |
 
+These rules apply to both agents:
+
+- It reads only `.jsonl` files, each file one time. It does not follow symbolic links below a log
+  directory.
+- The output has no prompt text, tool text, file path, or working directory.
+- The output has model names, tool names, and 8 characters of each session id: the first 8 for
+  Claude Code, the last 8 for Codex.
+- Costs are list price estimates. `prices.json` in the Beaver data directory changes the prices.
+- Token counts of tool results are estimates.
+
+### Claude Code logs
+
 - Without `--dir`, it reads `projects` in each directory of `$CLAUDE_CONFIG_DIR` (a comma list).
 - Without that variable, it reads `~/.config/claude/projects` and `~/.claude/projects`, if they
   exist. `$XDG_CONFIG_HOME` replaces `~/.config`.
-- It reads only `.jsonl` files, each file one time. It does not follow symbolic links below a log
-  directory.
 - It uses the list price for a request with a non-standard speed. The real price can be higher.
 - For a request with more than 1 iteration, it uses the top level counters.
 - The output shows the number of requests of these two types.
-- The output has no prompt text, tool text, file path, or working directory.
-- The output has model names, tool names, and the first 8 characters of session ids.
-- Costs are list price estimates. `prices.json` in the Beaver data directory changes the prices.
-- Token counts of tool results are estimates.
+
+### Codex logs
+
+- Without `--dir`, it reads `sessions` and `archived_sessions` in `$CODEX_HOME`, else in
+  `~/.codex`. It does not need `auth.json`.
+- It shows requests, tokens, cost, models, sessions, subagents, user prompts, and tool calls.
+- If the logs record the account limits, it shows the newest value of each limit: the used share,
+  the window length, and the reset time (UTC). `--days` and `--project` do not remove these values.
+- Costs are API list price estimates, also if you use a ChatGPT plan. Cache writes use the
+  30 minute price.
+
+Limits of the Codex meter:
+
+- The logs do not record a failed tool call. Tool errors and failure loops show as `-` (`null` in
+  JSON).
+- It does not read compressed logs (`.jsonl.zst`). It shows their number. Then the numbers can be
+  too low.
+- A forked session can count the copied user prompts again.
+- It is not yet checked on real logs.
 
 ## Web page
 
@@ -97,9 +124,11 @@ The proxy and the page of `beaver` listen on `127.0.0.1`.
 `beaver ui` starts only the page. Its options are `--listen ADDR` (`127.0.0.1` or `[::1]` with a
 port) and `--no-open`.
 
+**NOTE:** The web page shows Claude Code only. For Codex, use `beaver meter --agent codex`.
+
 | View | Contents |
 |---|---|
-| Overview | Cost by token type, models, sessions, and tools with errors, from the `meter` logs |
+| Overview | Cost by token type, models, sessions, and tools with errors, from the Claude Code logs |
 | Agents | The state of each agent, with Connect and Remove buttons |
 | Settings | Both ports, local model, start at login, and the state of the proxy |
 

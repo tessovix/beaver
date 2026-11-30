@@ -4,22 +4,33 @@ use std::io;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{Filter, Summary, scan, summarize};
+use super::{Filter, LogFormat, Summary, scan, summarize};
 use crate::price::Prices;
 
 const DAY_MS: u64 = 86_400_000;
 
-/// The log directories and the price table of a meter run.
+/// The log directories, their format and the price table of a meter run.
 #[derive(Debug)]
 pub struct Source {
     dirs: Vec<PathBuf>,
     prices: Prices,
+    format: LogFormat,
 }
 
 impl Source {
-    /// A source that reads `dirs` and uses `prices`.
+    /// A source that reads the Claude Code logs in `dirs` and uses `prices`.
     pub fn new(dirs: Vec<PathBuf>, prices: Prices) -> Self {
-        Self { dirs, prices }
+        Self {
+            dirs,
+            prices,
+            format: LogFormat::default(),
+        }
+    }
+
+    /// The same source for logs of a different format.
+    pub fn with_format(mut self, format: LogFormat) -> Self {
+        self.format = format;
+        self
     }
 
     /// Reads the logs and computes the report of the last `days` days.
@@ -34,7 +45,7 @@ impl Source {
             since_ms: now_ms.saturating_sub(u64::from(days) * DAY_MS),
             project,
         };
-        let records = scan(&self.dirs, filter)?;
+        let records = scan(&self.dirs, filter, self.format)?;
         Ok(summarize(&records, &self.prices))
     }
 }
