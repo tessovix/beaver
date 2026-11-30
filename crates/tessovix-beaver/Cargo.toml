@@ -23,6 +23,7 @@ path = "src/bin/beaverw.rs"
 anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
+jiff = { workspace = true }
 reqwest = { workspace = true }
 rusqlite = { workspace = true }
 ruzstd = { workspace = true }

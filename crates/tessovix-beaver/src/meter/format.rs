@@ -37,6 +37,17 @@ impl LogFormat {
         default_dirs_of(self)
     }
 
+    /// The name of the agent on the command line. The saved hours use it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::DeepSeekHarness => "deepseek-harness",
+            Self::CommandCode => "command-code",
+        }
+    }
+
     /// The log location in the directory that the user gives.
     pub fn location_in(self, dir: PathBuf) -> PathBuf {
         match self {

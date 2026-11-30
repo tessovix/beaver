@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
+use jiff::tz::TimeZone;
 use tessovix_beaver::paths::{data_dir, default_profile_path};
 use tessovix_beaver::ports::MIN_PORT;
 use tessovix_beaver::price::Prices;
@@ -177,14 +178,21 @@ fn report(profile: Option<PathBuf>, max_context: u64) -> Result<()> {
 }
 
 fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter::Source> {
+    let default_locations = dir.is_none();
     let dirs = dir.map_or_else(|| format.default_dirs(), |d| vec![format.location_in(d)]);
     if dirs.is_empty() {
         let variable = format.dir_variable();
         let or_set = variable.map_or_else(String::new, |name| format!(" or set {name}"));
         anyhow::bail!("no log directory exists: use --dir{or_set}");
     }
-    let prices = data_dir().map_or_else(Prices::default, |d| Prices::load(&d));
-    Ok(meter::Source::new(dirs, prices).with_format(format))
+    let data = data_dir();
+    let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
+    let source = meter::Source::new(dirs, prices).with_format(format);
+    // The saved hours are of the default locations only.
+    Ok(match data.filter(|_| default_locations) {
+        Some(data) => source.with_history(meter::history_path(&data)),
+        None => source,
+    })
 }
 
 fn meter_cmd(source: meter::Source, days: u32, project: Option<String>, json: bool) -> Result<()> {
@@ -194,7 +202,7 @@ fn meter_cmd(source: meter::Source, days: u32, project: Option<String>, json: bo
     if json {
         println!("{}", meter::to_json(&summary)?);
     } else {
-        print!("{}", meter::to_text(&summary));
+        print!("{}", meter::to_text(&summary, &TimeZone::system()));
     }
     Ok(())
 }

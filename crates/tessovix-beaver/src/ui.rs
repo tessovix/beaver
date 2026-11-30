@@ -40,6 +40,7 @@ pub use manage::{EnvReader, Machine, RunInfo};
 const INDEX_HTML: &str = include_str!("ui/assets/index.html");
 const APP_CSS: &str = include_str!("ui/assets/app.css");
 const APP_JS: &str = include_str!("ui/assets/app.js");
+const HEATMAP_JS: &str = include_str!("ui/assets/heatmap.js");
 const AGENTS_JS: &str = include_str!("ui/assets/agents.js");
 const SETTINGS_JS: &str = include_str!("ui/assets/settings.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
@@ -120,6 +121,7 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
             get(|| asset("text/css; charset=utf-8", APP_CSS)),
         )
         .route("/app.js", get(|| asset(SCRIPT, APP_JS)))
+        .route("/heatmap.js", get(|| asset(SCRIPT, HEATMAP_JS)))
         .route("/agents.js", get(|| asset(SCRIPT, AGENTS_JS)))
         .route("/settings.js", get(|| asset(SCRIPT, SETTINGS_JS)))
         .route("/api/summary", get(api::summary))

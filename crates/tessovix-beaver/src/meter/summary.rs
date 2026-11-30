@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::collect::Records;
+use super::hours;
 use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
 use crate::price::{Price, Prices, Seller};
@@ -18,15 +19,25 @@ const SELLER_NOTE: &str = "No DeepSeek API seller is known for a DeepSeek model 
 
 /// The cost of one request.
 #[derive(Clone, Copy)]
-enum Cost {
+pub(super) enum Cost {
     /// USD for each token type.
     ByType([f64; 5]),
     /// One USD value from the log.
     Recorded(f64),
 }
 
+impl Cost {
+    /// USD of the request.
+    pub(super) fn total(self) -> f64 {
+        match self {
+            Self::ByType(cost) => cost.iter().sum(),
+            Self::Recorded(cost) => cost,
+        }
+    }
+}
+
 /// A Beaver price comes first. Else the cost in the log counts.
-fn cost_of(prices: &Prices, request: &Request) -> Option<Cost> {
+pub(super) fn cost_of(prices: &Prices, request: &Request) -> Option<Cost> {
     let Some(price) = prices.lookup(&request.model, request.seller) else {
         return request.recorded_cost.map(Cost::Recorded);
     };
@@ -171,6 +182,12 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         entry_cap_reached: records.cap_reached,
         compressed_files: records.compressed_files,
         quota: records.quotas.list(),
+        hours: hours::of_records(records, prices)
+            .iter()
+            .map(|(start, rows)| hours::hour_row(*start, rows))
+            .collect(),
+        saved_only_requests: 0,
+        history_note: None,
         note: format.note(),
     }
 }

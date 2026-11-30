@@ -1,13 +1,20 @@
 //! Where the meter reads and which prices it uses. The command line and the web page share it.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{Filter, LogFormat, Summary, scan, summarize};
+use clap::ValueEnum as _;
+
+use super::{Filter, LogFormat, Summary, history, hours, scan, summarize};
 use crate::price::Prices;
 
+#[cfg(test)]
+mod tests;
+
 const DAY_MS: u64 = 86_400_000;
+/// The period of a save of the hours: the longest period of the web page.
+const SAVE_DAYS: u32 = 3650;
 
 /// The log directories, their format and the price table of a meter run.
 #[derive(Debug)]
@@ -15,6 +22,8 @@ pub struct Source {
     dirs: Vec<PathBuf>,
     prices: Prices,
     format: LogFormat,
+    /// The saved hours file. `None`: the report does not read or write it.
+    history: Option<PathBuf>,
 }
 
 impl Source {
@@ -24,6 +33,7 @@ impl Source {
             dirs,
             prices,
             format: LogFormat::default(),
+            history: None,
         }
     }
 
@@ -33,19 +43,72 @@ impl Source {
         self
     }
 
+    /// The same source that saves its hours in `file` and reads the saved hours. Use it only for
+    /// the default log locations: the logs of a different directory must not mix with them.
+    pub fn with_history(mut self, file: PathBuf) -> Self {
+        self.history = Some(file);
+        self
+    }
+
     /// Reads the logs and computes the report of the last `days` days.
     ///
+    /// A report with a project filter does not use the saved hours, which have no project.
     /// Fails if no directory can be read, or if the system clock is before 1970.
     pub fn report(&self, days: u32, project: Option<String>) -> io::Result<Summary> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?;
-        let now_ms = u64::try_from(now.as_millis()).map_err(io::Error::other)?;
-        let filter = Filter {
-            since_ms: now_ms.saturating_sub(u64::from(days) * DAY_MS),
-            project,
-        };
+        let since_ms = since_ms(days)?;
+        let history = self.history.as_deref().filter(|_| project.is_none());
+        let filter = Filter { since_ms, project };
         let records = scan(&self.dirs, filter, self.format)?;
-        Ok(summarize(&records, &self.prices))
+        let mut summary = summarize(&records, &self.prices);
+        if let Some(file) = history {
+            let scanned = hours::of_records(&records, &self.prices);
+            let agent = self.format.name();
+            history::add_to(&mut summary, file, agent, &scanned, since_ms);
+        }
+        Ok(summary)
+    }
+}
+
+/// The start of the last `days` days, in Unix milliseconds.
+fn since_ms(days: u32) -> io::Result<u64> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(io::Error::other)?;
+    let now_ms = u64::try_from(now.as_millis()).map_err(io::Error::other)?;
+    Ok(now_ms.saturating_sub(u64::from(days) * DAY_MS))
+}
+
+/// Reads the logs of each agent that has a default log location, and saves their hours in the
+/// data directory. A failure goes to the program log, with no content.
+pub fn save_history(data_dir: &Path) {
+    save_history_of(data_dir, LogFormat::default_dirs);
+}
+
+fn save_history_of(data_dir: &Path, locations: impl Fn(LogFormat) -> Vec<PathBuf>) {
+    let prices = Prices::load(data_dir);
+    let file = history::history_path(data_dir);
+    for &format in LogFormat::value_variants() {
+        let dirs = locations(format);
+        if !dirs.iter().any(|dir| dir.exists()) {
+            continue;
+        }
+        let agent = format.name();
+        let records = since_ms(SAVE_DAYS).and_then(|since_ms| {
+            let filter = Filter {
+                since_ms,
+                project: None,
+            };
+            scan(&dirs, filter, format)
+        });
+        match records {
+            Ok(records) => {
+                let scanned = hours::of_records(&records, &prices);
+                if let Some(note) = history::save(&file, agent, &scanned) {
+                    tracing::warn!(agent, "{note}");
+                }
+            }
+            // The text of an error can name a path, so only its kind goes to the log.
+            Err(e) => tracing::warn!(agent, error = %e.kind(), "cannot read the session logs"),
+        }
     }
 }

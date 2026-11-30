@@ -1,5 +1,6 @@
 //! Prompts, tools, quota, filters and output of the Codex logs. All data here is invented.
 
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::tests::{collect, collect_with, line, meta, record, turn, used};
@@ -46,7 +47,7 @@ fn limits(time: &str, id: &str, used_percent: f64) -> Value {
 fn report(files: &[&[Value]]) -> (Value, String) {
     let summary = summarize(&collect(files), &Prices::default());
     let json = serde_json::from_str(&to_json(&summary).unwrap()).unwrap();
-    (json, to_text(&summary))
+    (json, to_text(&summary, &TimeZone::UTC))
 }
 
 #[test]

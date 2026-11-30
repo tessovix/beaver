@@ -1,5 +1,6 @@
 //! Costs, groups and the printed output. All data here is invented.
 
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::render::{to_json, to_text};
@@ -64,7 +65,7 @@ fn an_unknown_model_has_tokens_and_no_cost() {
     assert_eq!(s.top_sessions[0].cost_usd, None);
     assert!(close(s.totals.cost_usd, 0.0));
     assert!(close(s.token_types[0].cost_share, 0.0));
-    let text = to_text(&s);
+    let text = to_text(&s, &TimeZone::UTC);
     assert!(text.contains("no price: mystery-1"), "{text}");
 }
 
@@ -144,7 +145,7 @@ fn no_content_and_no_path_reach_the_output() {
     }
     let s = summary(&lines);
     assert_eq!(s.totals.requests, 1);
-    assert!(!to_text(&s).contains(SECRET));
+    assert!(!to_text(&s, &TimeZone::UTC).contains(SECRET));
     assert!(!to_json(&s).unwrap().contains(SECRET));
 }
 
@@ -157,7 +158,7 @@ fn json_and_text_hold_the_same_totals() {
     assert_eq!(json["models"][0]["model"], "claude-sonnet-4");
     assert_eq!(json["entry_cap_reached"], false);
     assert!(json["note"].as_str().unwrap().contains("estimates"));
-    let text = to_text(&s);
+    let text = to_text(&s, &TimeZone::UTC);
     for part in [
         "sessions: 1",
         "requests: 1",
@@ -181,7 +182,7 @@ fn empty_logs_give_zeros() {
     let s = summary(&[]);
     assert_eq!((s.totals.sessions, s.totals.requests), (0, 0));
     assert!(close(s.cache_hit_share, 0.0));
-    assert!(to_text(&s).contains("requests: 0"));
+    assert!(to_text(&s, &TimeZone::UTC).contains("requests: 0"));
 }
 
 /// One request for each usage, all of one model.
@@ -202,7 +203,7 @@ fn requests_with_another_speed_have_a_note_and_the_list_price() {
     ]));
     assert_eq!(s.non_standard_speed_requests, 1);
     assert!(close(s.totals.cost_usd, 12.0));
-    let text = to_text(&s);
+    let text = to_text(&s, &TimeZone::UTC);
     assert!(text.contains("non-standard speed: 1."), "{text}");
     assert!(!text.contains("iteration"), "{text}");
 }
@@ -217,7 +218,7 @@ fn requests_with_many_iterations_have_a_note_and_the_top_counters() {
     ]));
     assert_eq!(s.multi_iteration_requests, 1);
     assert_eq!(s.models[0].group.tokens, 9);
-    let text = to_text(&s);
+    let text = to_text(&s, &TimeZone::UTC);
     assert!(text.contains("more than 1 iteration: 1."), "{text}");
     assert!(!text.contains("speed"), "{text}");
 }
@@ -230,7 +231,7 @@ fn a_deepseek_model_in_a_log_with_no_seller_has_no_price_and_a_note() {
     let note = "No DeepSeek API seller is known for a DeepSeek model with no price. \
                 You can set its price in prices.json.";
     assert_eq!(s.seller_note, Some(note));
-    assert!(to_text(&s).contains(&format!("NOTE: {note}\n")));
+    assert!(to_text(&s, &TimeZone::UTC).contains(&format!("NOTE: {note}\n")));
     // A price of the user removes the note.
     let json = r#"{"deepseek-v4-pro":{"input":1,"cache_read":1,"cache_write":1,"output":1}}"#;
     let prices = Prices::with_overrides(json).unwrap();
@@ -249,5 +250,5 @@ fn a_deepseek_model_in_a_log_with_no_seller_has_no_price_and_a_note() {
 fn a_different_model_with_no_price_has_no_seller_note() {
     let s = summary(&[assistant("s1", "m1", "mystery-1", usage(100, 20))]);
     assert_eq!(s.seller_note, None);
-    assert!(!to_text(&s).contains("DeepSeek API"));
+    assert!(!to_text(&s, &TimeZone::UTC).contains("DeepSeek API"));
 }

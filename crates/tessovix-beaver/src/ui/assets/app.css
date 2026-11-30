@@ -95,6 +95,22 @@ td.bar { width: 40%; min-width: 11rem; }
   background: var(--bar);
 }
 .flag { color: var(--bad); font-weight: 600; }
+/* The color of a cell goes from the surface to the bar color with --part. */
+.heat { min-width: 40rem; table-layout: fixed; border-spacing: 2px; border-collapse: separate; }
+.heat { background: var(--bg); }
+.heat th { padding: 4px 0; font-size: 0.75rem; text-align: center; }
+.heat thead td, .heat th:first-child { width: 3rem; padding-left: 8px; text-align: left; }
+.heat td, .legend i {
+  height: 28px;
+  padding: 0;
+  background: color-mix(in oklab, var(--bar) var(--part, 0%), var(--surface));
+}
+.heat thead td { background: none; }
+.heat td:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 8px; }
+.legend i { width: 20px; height: 14px; border: 1px solid var(--line); }
+.legend span { margin: 0 6px; }
+#heat-cell { min-height: 1.5em; }
 #notes { padding-left: 1.2em; color: var(--muted); }
 #notes .flag { color: var(--bad); }
 /* The value of a bar starts at the left, so its title does too. */
