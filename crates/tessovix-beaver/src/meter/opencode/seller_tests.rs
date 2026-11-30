@@ -1,5 +1,6 @@
 //! The seller of a database row, and the cost at each seller. All data here is invented.
 
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::tests::{TempDb, message, read, session};
@@ -69,7 +70,7 @@ fn the_recorded_cost_counts_for_a_different_seller() {
     assert_eq!(json["recorded_cost_usd"], 0.25);
     assert_eq!(json["unpriced_models"], json!([]));
     assert!(json.get("seller_note").is_none());
-    assert!(!to_text(&summary).contains("DeepSeek"));
+    assert!(!to_text(&summary, &TimeZone::UTC).contains("DeepSeek"));
 }
 
 #[test]

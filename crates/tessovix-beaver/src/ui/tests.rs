@@ -11,8 +11,8 @@ use super::guard::is_local_host;
 use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
-    AGENTS_JS, APP_CSS, APP_JS, INDEX_HTML, Machine, RunInfo, SETTINGS_JS, parse_listen, router,
-    shown_address,
+    AGENTS_JS, APP_CSS, APP_JS, HEATMAP_JS, INDEX_HTML, Machine, RunInfo, SETTINGS_JS,
+    parse_listen, router, shown_address,
 };
 use crate::container::Place;
 use crate::meter::Source;
@@ -169,6 +169,7 @@ async fn page_and_files_have_the_security_headers() {
         ("/", "text/html"),
         ("/app.css", "text/css"),
         ("/app.js", "text/javascript"),
+        ("/heatmap.js", "text/javascript"),
         ("/agents.js", "text/javascript"),
         ("/settings.js", "text/javascript"),
     ] {
@@ -232,6 +233,7 @@ async fn summary_holds_the_meter_numbers_and_no_content() {
     let body: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(body["totals"]["requests"], 2);
     assert_eq!(body["tools"][0]["errors"], 1);
+    assert_eq!(body["hours"][0]["requests"], 2);
     let alpha = server.summary(&format!("{ALL_DAYS}&project=alpha")).await;
     assert_eq!(alpha["totals"]["requests"], 1);
 }
@@ -262,7 +264,15 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
     for forbidden in ["<style", " style=", "<script>", " onclick=", " onload="] {
         assert!(!INDEX_HTML.contains(forbidden), "{forbidden}");
     }
-    for asset in [INDEX_HTML, APP_CSS, APP_JS, AGENTS_JS, SETTINGS_JS] {
+    let assets = [
+        INDEX_HTML,
+        APP_CSS,
+        APP_JS,
+        HEATMAP_JS,
+        AGENTS_JS,
+        SETTINGS_JS,
+    ];
+    for asset in assets {
         for forbidden in ["http://", "https://", "@import", "innerHTML"] {
             assert!(!asset.contains(forbidden), "{forbidden}");
         }

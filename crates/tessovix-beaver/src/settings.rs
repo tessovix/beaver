@@ -159,7 +159,9 @@ impl Settings {
     }
 }
 
-fn replace_file(path: &Path, data: &[u8]) -> io::Result<()> {
+/// Replaces the file at `path` through a temporary file. Only the user can read the new file
+/// (Unix). Makes the directory if necessary.
+pub(crate) fn replace_file(path: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

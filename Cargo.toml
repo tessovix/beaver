@@ -27,6 +27,12 @@ thiserror = "2.0.21"
 anyhow = "1.0.104"
 ruzstd = "0.9.1"
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks"] }
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

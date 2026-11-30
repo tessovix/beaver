@@ -45,6 +45,8 @@ impl Home {
             "BEAVER_LOCAL_MODEL",
             "CLAUDE_CONFIG_DIR",
             "CODEX_HOME",
+            "OPENCODE_DB",
+            "DSH_HOME",
             "RUST_LOG",
         ] {
             command.env_remove(name);

@@ -2,6 +2,9 @@
 
 use std::fmt::Write as _;
 
+use jiff::tz::TimeZone;
+
+use super::heatmap;
 use super::parse::UNKNOWN;
 use super::rows::{Group, Summary};
 use super::time::format_utc;
@@ -11,14 +14,15 @@ pub fn to_json(summary: &Summary) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(summary)
 }
 
-/// The summary as a plain-text report.
-pub fn to_text(summary: &Summary) -> String {
+/// The summary as a plain-text report. `zone` is the time zone of the weekdays and hours.
+pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     let mut out = String::new();
     totals(&mut out, summary);
     token_types(&mut out, summary);
     groups(&mut out, summary);
     sessions(&mut out, summary);
     tools(&mut out, summary);
+    heatmap::section(&mut out, &summary.hours, zone);
     quota(&mut out, summary);
     footer(&mut out, summary);
     out
@@ -28,7 +32,7 @@ fn percent(share: f64) -> String {
     format!("{:.1}%", 100.0 * share)
 }
 
-fn money(cost: Option<f64>) -> String {
+pub(super) fn money(cost: Option<f64>) -> String {
     cost.map_or_else(|| "-".to_owned(), |c| format!("${c:.4}"))
 }
 
@@ -188,6 +192,17 @@ fn footer(out: &mut String, s: &Summary) {
         let _ = writeln!(out, "models with no price: {names}");
     }
     if let Some(note) = s.seller_note {
+        let _ = writeln!(out, "NOTE: {note}");
+    }
+    if s.saved_only_requests > 0 {
+        let _ = writeln!(
+            out,
+            "NOTE: Requests in saved hours: their logs are gone or changed: {}. The other numbers \
+             come from the logs only.",
+            s.saved_only_requests
+        );
+    }
+    if let Some(note) = s.history_note {
         let _ = writeln!(out, "NOTE: {note}");
     }
     if s.entry_cap_reached {

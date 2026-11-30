@@ -22,7 +22,8 @@
     <noscript><p>This page needs JavaScript. You can also run <code>beaver meter</code>.</p></noscript>
 
     <div id="view-overview">
-    <p class="hint">Tokens and cost from the Claude Code logs.</p>
+    <p class="hint">Tokens and cost from the Claude Code logs. The weekday and hour numbers also
+      count the saved hours of deleted logs.</p>
     <form id="filter" class="filter">
       <fieldset>
         <legend>Period</legend>
@@ -66,6 +67,16 @@
         <h2>Tools</h2>
         <p class="hint">The largest results are first. A mark shows a tool that fails often.</p>
         <div class="scroll"><table id="tools"></table></div>
+      </section>
+
+      <section id="activity">
+        <h2>Activity by weekday and hour</h2>
+        <p class="hint">In the local time of this browser.</p>
+        <div class="scroll"><table id="heatmap" class="heat"></table></div>
+        <p id="heat-legend" class="hint legend"></p>
+        <p id="heat-cell" class="hint"></p>
+        <h3>Busiest hours</h3>
+        <div class="scroll"><table id="busiest"></table></div>
       </section>
 
       <section>
@@ -134,6 +145,8 @@
       </div>
     </div>
   </main>
+  <!-- app.js calls the heatmap, so this file comes first. -->
+  <script src="/heatmap.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/agents.js" defer></script>
   <script src="/settings.js" defer></script>

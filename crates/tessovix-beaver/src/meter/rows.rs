@@ -58,6 +58,17 @@ pub(super) struct ToolRow {
     pub(super) est_result_tokens: u64,
 }
 
+/// The requests of one UTC hour.
+#[derive(Debug, Serialize)]
+pub(super) struct HourRow {
+    /// Unix seconds of the start of the hour.
+    pub(super) start: u64,
+    pub(super) requests: u64,
+    pub(super) tokens: u64,
+    /// `None` if no request of the hour has a cost.
+    pub(super) cost_usd: Option<f64>,
+}
+
 /// All numbers of one meter run. Shares are from 0 to 1.
 #[derive(Debug, Serialize)]
 pub struct Summary {
@@ -92,6 +103,14 @@ pub struct Summary {
     /// The newest quota snapshot of each limit.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) quota: Vec<Quota>,
+    /// The hours with requests, the oldest first. They can include saved hours.
+    pub(super) hours: Vec<HourRow>,
+    /// Requests in `hours` that come from the saved hours file, not from the logs.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(super) saved_only_requests: u64,
+    /// Beaver cannot read or write the saved hours file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) history_note: Option<&'static str>,
     pub(super) note: &'static str,
 }
 

@@ -101,6 +101,11 @@ impl Seller {
         SELLERS.iter().find(|seller| seller.ids.contains(&id))
     }
 
+    /// The main id of the seller. The saved hours of the meter use it.
+    pub(crate) fn id(&self) -> &'static str {
+        self.ids.first().copied().unwrap_or_default()
+    }
+
     /// The seller whose API has the host of this address. `None`: Beaver does not know the seller.
     pub fn from_base_url(base: &str) -> Option<&'static Self> {
         let url = Url::parse(base).ok()?;

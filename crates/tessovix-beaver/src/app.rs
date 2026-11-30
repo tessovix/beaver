@@ -17,6 +17,7 @@ use crate::settings::{Settings, settings_path};
 use crate::setup::{self, Agent};
 use crate::ui::{self, Machine, RunInfo};
 
+mod keep;
 #[cfg(test)]
 mod tests;
 
@@ -102,13 +103,19 @@ pub async fn serve(
             None => load_settings(&settings_file()?)?.port,
         }),
     };
+    keep::spawn_history_save();
     serve::run(&listen, profile, local, place.is_container()).await
 }
 
-/// The log directories of the page. With none, the report is empty and the page still works.
+/// The log directories of the page. With none, the page shows only the saved hours.
 fn page_source() -> Source {
-    let prices = data_dir().map_or_else(Prices::default, |d| Prices::load(&d));
-    Source::new(meter::default_dirs(), prices)
+    let data = data_dir();
+    let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
+    let source = Source::new(meter::default_dirs(), prices);
+    match data {
+        Some(data) => source.with_history(meter::history_path(&data)),
+        None => source,
+    }
 }
 
 /// `beaver ui`: runs the web page alone. The address is `listen`, else the port of
@@ -204,6 +211,8 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
         );
         return page.await;
     };
+    // Only the process that runs the proxy saves the hours.
+    keep::spawn_history_save();
     tokio::select! {
         result = serve::run_on(listener, router, container) => result,
         result = page => result,

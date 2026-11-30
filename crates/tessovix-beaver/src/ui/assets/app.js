@@ -223,7 +223,7 @@ function tools(report) {
 }
 
 // The same notes as the text report of `beaver meter`.
-function notes(report) {
+function notes(report, project) {
   const list = [[report.note], [`Files read: ${count(report.files_read)}.`]];
   const add = (show, text, important) => show && list.push([text, important]);
   add(report.entry_cap_reached, "The entry limit was reached. The numbers are too low.", true);
@@ -232,6 +232,13 @@ function notes(report) {
     `Unreadable files or directories: ${count(report.unreadable_files)}.`,
     true,
   );
+  add(
+    report.saved_only_requests > 0,
+    `Requests in saved hours (their logs are gone or changed): ` +
+      `${count(report.saved_only_requests ?? 0)}. The other numbers come from the logs only.`,
+  );
+  add(project, "With a project filter, the weekday and hour numbers have no saved hours.");
+  add(report.history_note, report.history_note, true);
   add(report.skipped_lines > 0, `Skipped lines: ${count(report.skipped_lines)}.`);
   add(
     report.unpriced_models.length > 0,
@@ -254,9 +261,10 @@ function notes(report) {
   );
 }
 
-function render(report) {
-  for (const part of [tiles, tokenTypes, models, sources, sessions, tools, notes]) {
-    part(report);
+// `project` is the filter of the report.
+function render(report, project) {
+  for (const part of [tiles, tokenTypes, models, sources, sessions, tools, heatmap, notes]) {
+    part(report, project);
   }
 }
 
@@ -279,8 +287,10 @@ async function load() {
     const body = await response.json();
     if (number !== newest) return;
     if (!response.ok) throw new Error(body.error.message);
-    render(body);
-    const empty = body.totals.requests === 0 && body.totals.user_prompts === 0;
+    render(body, project);
+    // Saved hours show also when no log holds a request.
+    const empty =
+      body.totals.requests === 0 && body.totals.user_prompts === 0 && body.hours.length === 0;
     status.textContent = empty ? "No requests match this period and project." : "";
     view.hidden = empty;
   } catch (error) {

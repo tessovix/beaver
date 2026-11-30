@@ -90,6 +90,52 @@ These rules apply to all agents:
 - The DeepSeek Harness reader is checked on test data, and on real logs that have no model reply.
 - The Command Code reader is checked on test data only.
 
+### Activity by weekday and hour
+
+The report shows one row for each weekday (Monday first) and one column for each hour. It also
+shows the 5 hours with the most requests.
+
+- The text report uses the local time zone of your machine. The web page uses the time zone of
+  the browser.
+- Beaver counts requests for each UTC hour. The local time of the start of that hour selects the
+  weekday and the hour.
+- One character shows each hour of the week. The scale `" .:-=+*#%@"` goes from no activity to
+  the largest value.
+- The value is the cost. If no request has a cost, the value is the number of requests.
+- In JSON, `hours` has `start` (Unix seconds), `requests`, `tokens`, and `cost_usd` of each UTC
+  hour.
+
+### Saved hours
+
+An agent can delete its old logs. Beaver saves the numbers of each hour in `hours.json`, so that
+the weekday and hour numbers stay.
+
+| System | Location of `hours.json` (the Beaver data directory) |
+|---|---|
+| Windows | `%LOCALAPPDATA%\beaver` |
+| Linux | `$XDG_DATA_HOME/beaver`, else `~/.local/share/beaver` |
+
+- The file holds, for each agent and UTC hour: model names, seller ids, request counts, token
+  counts, and costs.
+- It holds no session id, file path, working directory, prompt, or reply. On Linux, only you can
+  read it.
+- `beaver meter` and the web page save the hours that they read.
+- A running `beaver` or `beaver serve` saves them soon after the start, then each hour. It reads
+  the last 3650 days of each agent that has a default log location. This includes the OpenCode
+  database.
+- If a second `beaver` finds a running proxy, it does not do this hourly save.
+- With `--dir` or `--project`, Beaver does not write the file. With these options, the report has
+  no saved hours.
+- A saved hour stays if the logs now have fewer requests or fewer tokens for it. Else the new
+  numbers replace it, also after a price change.
+- `saved_only_requests` in JSON, and a note in the report, show the requests of the saved hours
+  that stay.
+- Only the weekday and hour numbers use the saved hours. The other numbers come from the logs.
+- If Beaver cannot read the file, or does not know its form, it does not change it. The report
+  shows a note.
+- To clear the history, delete `hours.json`. If you uninstall Beaver and remove its data
+  directory, the history goes away too.
+
 ### DeepSeek prices
 
 A price and its peak hours belong to the seller of a model. Other sellers can sell the same model
@@ -202,7 +248,7 @@ port) and `--no-open`.
 
 | View | Contents |
 |---|---|
-| Overview | Cost by token type, models, sessions, and tools with errors, from the Claude Code logs |
+| Overview | Cost by token type, models, sessions, tools with errors, and activity by weekday and hour, from the Claude Code logs and the saved hours |
 | Agents | The state of each agent, with Connect and Remove buttons |
 | Settings | Both ports, local model, start at login, and the state of the proxy |
 
@@ -332,7 +378,8 @@ the proxy and read the report.
 
 - On Linux, set your user before you start, so that you own the files:
   `export BEAVER_UID=$(id -u) BEAVER_GID=$(id -g)`. If you change the user later, remove the
-  volumes with `docker compose down -v`. This deletes the Beaver settings and request rows.
+  volumes with `docker compose down -v`. This deletes the Beaver settings, request rows, and
+  saved hours.
 - The report reads the `projects` directory in the Claude Code directory, read-only. If you do
   not use Claude Code, set `BEAVER_CLAUDE_DIR` to a directory that has an empty `projects`
   directory.
