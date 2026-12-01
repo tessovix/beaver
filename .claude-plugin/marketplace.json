@@ -1,0 +1,14 @@
+{
+  "name": "beaver",
+  "owner": {
+    "name": "Tessovix"
+  },
+  "description": "Beaver by Tessovix: give a task to a model of your own provider.",
+  "plugins": [
+    {
+      "name": "beaver",
+      "source": "./plugins/beaver",
+      "description": "Give a task to a model of a provider that you saved in Beaver."
+    }
+  ]
+}

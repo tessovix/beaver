@@ -65,6 +65,40 @@ fn key_text_has_rules() {
 }
 
 #[test]
+fn delegation_is_off_until_the_user_turns_it_on_and_a_new_address_ends_it() {
+    let (mut file, id) = one();
+    assert!(!file.providers[0].delegate);
+    let set = |on: bool| json!({"action": "set_delegate", "id": id, "delegate": on});
+    change(&mut file, set(true)).unwrap();
+    assert!(file.providers[0].delegate);
+    let update = |url: &str| {
+        json!({"action": "update_provider", "id": id, "name": "Example", "base_url": url,
+            "messages_auth": "bearer"})
+    };
+    change(&mut file, update("https://api.example.com")).unwrap();
+    assert!(file.providers[0].delegate);
+    change(&mut file, update("https://other.example.com")).unwrap();
+    assert!(!file.providers[0].delegate);
+    let unknown = json!({"action": "set_delegate", "id": "nobody", "delegate": true});
+    assert!(change(&mut file, unknown).is_err());
+    let off: Change = serde_json::from_value(set(false)).unwrap();
+    let on: Change = serde_json::from_value(set(true)).unwrap();
+    assert!(off.is_removal() && !on.is_removal());
+}
+
+#[test]
+fn each_saved_key_opens_only_with_the_correct_master_key() {
+    let (mut file, id) = one();
+    add_key(&mut file, &id, KEY).unwrap();
+    add_key(&mut file, &id, "second-invented").unwrap();
+    let master = MasterKey::from_bytes(&[7; 32]).unwrap();
+    let keys = file.key_texts(&master).unwrap();
+    assert_eq!(keys, [KEY, "second-invented"]);
+    let other = MasterKey::from_bytes(&[8; 32]).unwrap();
+    assert_eq!(file.key_texts(&other), None);
+}
+
+#[test]
 fn a_new_base_address_removes_the_keys_and_a_new_name_does_not() {
     let (mut file, id) = one();
     add_key(&mut file, &id, KEY).unwrap();

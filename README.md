@@ -20,7 +20,8 @@ cargo build --release -p tessovix-beaver
 | `beaver serve` | Local proxy that records one row for each request, with no content |
 | `beaver setup claude-code\|codex\|opencode` | Point an agent at the proxy; `--remove` undoes it |
 | `beaver autostart on\|off` | Start `beaver serve` at login |
-| `beaver report` | Statistics from the proxy rows |
+| `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
+| `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
 
 Beaver sends no usage data to Tessovix or to another party. The proxy sends your request to the
 provider that you use, with your own key. You can save that key in Beaver
@@ -183,6 +184,115 @@ does not protect against a program that runs as your user. Such a program can re
 
 **WARNING:** With `--listen` on a network address, other machines can reach the proxy. The Beaver
 key then travels without encryption. Keep the proxy on a loopback address.
+
+## Plugin for Claude Code
+
+With the plugin, Claude Code can give a task to a model of a [saved provider](#saved-keys). Beaver
+sends the request with your saved key. Your Claude requests do not go through Beaver.
+
+1. Build Beaver, and put the `beaver` program in your `PATH`.
+2. Add the marketplace: `claude plugin marketplace add tessovix/beaver`. As an alternative, use
+   the path of your copy of this repository.
+3. Install the plugin: `claude plugin install beaver@beaver`.
+4. Start `beaver`, and open the **Providers** view. Save a provider and a key.
+5. **WARNING:** The task and the files that it names go to this provider. A free provider can
+   keep them or train a model on them. Then turn on **Allow delegation** for the provider.
+
+The plugin starts `beaver mcp`. It has no hooks. It does not change `ANTHROPIC_BASE_URL`, and it
+does not read a sign-in file.
+
+```mermaid
+flowchart LR
+    C["Claude Code"] -->|"task and file paths"| M["beaver mcp"]
+    F["Project files"] --> M
+    M -->|"task, file text, saved key"| P["Provider with delegation on"]
+    P -->|"reply (untrusted)"| M --> C
+```
+
+| Tool | Meaning |
+|---|---|
+| `beaver-models` | The models of the providers with delegation on: free mark, price for 1M tokens, age of the list. Options: `provider`, `query`, `free`, `limit` (default 40, maximum 200) |
+| `beaver-delegate` | Send `task` to `model`. Options: `provider` (necessary if more than one provider allows delegation), `files`, `max_output_tokens` (default 8000, maximum 32000) |
+| `beaver-result` | Record `passed` (true or false) for the `id` of a delegated task |
+
+These rules apply to `beaver-delegate`:
+
+- Beaver reads your providers again at each call. With delegation off, it sends nothing.
+- It uses the first key that is on. A [Free only](#free-only) key needs a free model of a list
+  from the last 24 hours.
+- It sends one request to `/v1/chat/completions` of the provider, not through the proxy. The
+  request is not streamed. The model gets no tools.
+- It waits 10 minutes at the most, and reads 4 MiB of the reply at the most. It does not follow a
+  redirect.
+- It refuses a provider address on this machine at the proxy port: port 4000, the port of the
+  settings, and the port of `BEAVER_PORT`.
+- The result shows the tokens, the cost at the price of the model list (else `unknown`), and the
+  time. Beaver cuts a reply at 60000 characters.
+- An error of the provider shows the status and 300 characters of its message at the most.
+
+### File rules
+
+One bad file refuses the full call. Nothing goes out.
+
+- The project is the directory of `CLAUDE_PROJECT_DIR`, else the current directory of
+  `beaver mcp`. It is not a file system root, your home directory, or a parent of it.
+- A file is a regular file inside the project. A link that leaves the project is refused.
+- A call names 20 files at the most. A file has 200 KiB at the most, all files 600 KiB.
+- A file is UTF-8 text with no NUL byte.
+- No directory of the real path is `.git`, `.ssh`, `.aws`, `.gnupg`, `.claude`, `.codex`,
+  `.docker`, `.kube`, `.azure`, `.config`, `.gcloud`, `.terraform`, `.password-store`,
+  `.secrets`, or `secrets`. This also applies to the directories above the project.
+- No file name is `.env`, `.env.*`, `*.env`, `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
+  `*.jks`, `*.keystore`, `*.kdbx`, `*.ovpn`, `*.asc`, `*.gpg`, `id_rsa*`, `id_ed25519*`,
+  `id_ecdsa*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `.pgpass`,
+  `.my.cnf`, `.vault-token`, `kubeconfig`, `.bash_history`, `.zsh_history`, `credentials*`,
+  `secrets*`, `service-account*`, `service_account*`, `application_default_credentials*`,
+  `auth.json`, `providers.json`, `master.key`, `terraform.tfstate*`, or `*.tfvars`. The case of
+  a letter does not count.
+- The task and each file must have no known secret: a private key block, a saved provider key of
+  8 characters or more, an AWS access key id (`AKIA` or `ASIA`), a Beaver key, or a token that
+  starts with `sk-`, `sk_live_`, `rk_live_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`,
+  `github_pat_`, `glpat-`, `xoxb-`, `xoxp-`, `xai-`, `AIza`, `gsk_`, `hf_`, or `npm_`.
+
+**WARNING:** The check finds only these known forms. It does not find a password, or a key of a
+different form.
+
+**WARNING:** Claude Code asks for your permission for each tool call, unless you allow the tool.
+Read the file list before you permit a `beaver-delegate` call. If you allow the tool, the files
+go out with no question.
+
+### Delegation records
+
+Beaver adds one line for each delegated request to `delegations.jsonl` in the
+[data directory](#saved-hours): time, provider, model, file count, byte count, tokens, cost,
+duration, and error kind. `beaver-result` adds one line with pass or fail. No line has a task, a
+path, or reply text. `beaver report` shows the totals.
+
+## OpenCode with a saved provider
+
+OpenCode can use a saved provider through the proxy. Put this in the OpenCode config, for example
+`~/.config/opencode/opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "beaver": {
+      "name": "Beaver",
+      "env": ["BEAVER_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {"baseURL": "http://127.0.0.1:4000/v1"},
+      "models": {"<model id>": {"name": "<model id>"}}
+    }
+  }
+}
+```
+
+1. Replace `<model id>` with a model of the provider that you selected for chat completions.
+2. Set the variable `BEAVER_API_KEY` to the [Beaver key](#saved-keys).
+3. Start `beaver`, then run `opencode run --model "beaver/<model id>" "your task"`.
+
+This config is checked with OpenCode 2.2.6.
 
 ## Token meter
 

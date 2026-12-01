@@ -165,6 +165,7 @@ function providerCard(provider) {
     }),
   );
   card.append(element("h3", provider.name), list, ...keys, modelSection(provider));
+  card.append(delegateSwitch(provider));
   card.append(addKeyForm(provider), editForm(provider), actions);
   return card;
 }
@@ -183,6 +184,18 @@ function selection(view, [apiName, label]) {
   return wrap;
 }
 
+// The OpenCode config for the proxy. The Beaver key stays in a variable.
+function openCodeConfig(proxyUrl) {
+  const beaver = {
+    name: "Beaver",
+    env: ["BEAVER_API_KEY"],
+    package: "@opencode/ai/providers/openai-compatible",
+    settings: { baseURL: `${proxyUrl}/v1` },
+    models: { "<model id>": { name: "<model id>" } },
+  };
+  return JSON.stringify({ providers: { beaver } }, null, 2);
+}
+
 function showProviders(view) {
   presets = view.presets;
   const problem = byId("providers-error");
@@ -194,6 +207,7 @@ function showProviders(view) {
   byId("beaver-url").textContent = view.proxy_url
     ? `Base address of the proxy: ${view.proxy_url} (some agents need ${view.proxy_url}/v1).`
     : "The settings file is not valid, so the proxy address is unknown.";
+  byId("opencode-config").textContent = view.proxy_url ? openCodeConfig(view.proxy_url) : "";
   byId("selected").replaceChildren(...APIS.map((entry) => selection(view, entry)));
   const cards = view.providers.map(providerCard);
   if (cards.length === 0) cards.push(element("p", "No provider is saved.", "hint"));

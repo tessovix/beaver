@@ -27,7 +27,8 @@ pub enum Change {
         #[serde(default)]
         messages_auth: MessagesAuth,
     },
-    /// New values of a provider. A new base address removes its keys.
+    /// New values of a provider. A new base address removes its keys, and turns delegation
+    /// off.
     UpdateProvider {
         /// Provider id.
         id: String,
@@ -37,6 +38,13 @@ pub enum Change {
         base_url: String,
         /// How the Messages API gets the key.
         messages_auth: MessagesAuth,
+    },
+    /// Turns delegation to a provider on or off.
+    SetDelegate {
+        /// Provider id.
+        id: String,
+        /// True if a coding agent can give tasks to the provider.
+        delegate: bool,
     },
     /// Removes a provider and its keys.
     RemoveProvider {
@@ -83,9 +91,18 @@ pub enum Change {
 }
 
 impl Change {
-    /// A removal stays possible when the master key is missing or wrong.
+    /// A removal stays possible when the master key is missing or wrong. So does the end of a
+    /// consent.
     pub(super) fn is_removal(&self) -> bool {
-        matches!(self, Self::RemoveProvider { .. } | Self::RemoveKey { .. })
+        matches!(
+            self,
+            Self::RemoveProvider { .. }
+                | Self::RemoveKey { .. }
+                | Self::SetDelegate {
+                    delegate: false,
+                    ..
+                }
+        )
     }
 
     pub(super) fn needs_master(&self) -> bool {
@@ -143,6 +160,7 @@ pub(super) fn apply(
                 name: checked_name(&name)?,
                 base_url: base_url(&url)?,
                 messages_auth,
+                delegate: false,
                 keys: Vec::new(),
             };
             file.providers.push(provider);
@@ -158,11 +176,13 @@ pub(super) fn apply(
             // A saved key goes only to the address that the user gave it for.
             if provider.base_url != url {
                 provider.keys.clear();
+                provider.delegate = false;
                 provider.base_url = url;
             }
             provider.name = name;
             provider.messages_auth = messages_auth;
         }
+        Change::SetDelegate { id, delegate } => find(file, &id)?.delegate = delegate,
         Change::RemoveProvider { id } => {
             find(file, &id)?;
             file.providers.retain(|p| p.id != id);

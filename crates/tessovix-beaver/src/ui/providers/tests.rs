@@ -243,3 +243,21 @@ async fn the_page_shows_the_limit_of_the_token_and_the_terms() {
     assert!(page.contains("Another user of this machine can see the page token."));
     assert!(page.contains("https://beaver.tessovix.com/terms/"));
 }
+
+#[tokio::test]
+async fn the_delegation_switch_needs_the_token_and_the_origin() {
+    let rig = Rig::start().await;
+    let view = saved(&rig).await;
+    let provider = &view["providers"][0];
+    assert_eq!(provider["delegate"], false);
+    let on = json!({"action": "set_delegate", "id": provider["id"], "delegate": true});
+    let post = || rig.bare(Method::POST, "/api/providers").json(&on);
+    let no_origin = post().header("x-beaver-token", &rig.token);
+    assert_eq!(no_origin.send().await.unwrap().status(), 403);
+    let no_token = post().header(header::ORIGIN, rig.origin());
+    assert_eq!(no_token.send().await.unwrap().status(), 401);
+    let view = ok(rig.get("/api/providers").await).await;
+    assert_eq!(view["providers"][0]["delegate"], false);
+    let view = change(&rig, on).await;
+    assert_eq!(view["providers"][0]["delegate"], true);
+}

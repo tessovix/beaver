@@ -1,8 +1,8 @@
 //! `beaver` command line. With no command, it runs the proxy and the web page. The commands are
-//! `serve`, `report`, `meter`, `ui`, `setup` and `autostart`.
+//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart` and `mcp`.
 
-use std::io::BufReader;
-use std::path::PathBuf;
+use std::io::{self, BufReader};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -12,7 +12,7 @@ use tessovix_beaver::ports::MIN_PORT;
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::report::Report;
 use tessovix_beaver::setup::Agent;
-use tessovix_beaver::{app, meter};
+use tessovix_beaver::{app, delegate, mcp, meter};
 
 #[derive(Parser)]
 #[command(
@@ -55,7 +55,7 @@ enum Cmd {
         #[arg(long, env = "BEAVER_LOCAL_MODEL", requires = "local_url")]
         local_model: Option<String>,
     },
-    /// Print statistics from the request profile of the proxy.
+    /// Print statistics from the request profile of the proxy and from delegation.
     Report {
         #[arg(long)]
         profile: Option<PathBuf>,
@@ -108,6 +108,8 @@ enum Cmd {
         #[arg(value_enum)]
         action: Toggle,
     },
+    /// Run the MCP server of delegation on standard input and output.
+    Mcp,
 }
 
 fn port_parser() -> clap::builder::RangedI64ValueParser<u16> {
@@ -155,6 +157,7 @@ async fn main() -> Result<()> {
             json,
         } => meter_cmd(meter_source(agent, dir)?, days, project, json),
         Cmd::Ui { listen, no_open } => app::page(listen, !no_open).await,
+        Cmd::Mcp => mcp_cmd().await,
     }
 }
 
@@ -164,17 +167,44 @@ fn data_dir_or_err() -> Result<PathBuf> {
     })
 }
 
+async fn mcp_cmd() -> Result<()> {
+    let context = delegate::Context::from_env().ok_or_else(|| {
+        anyhow!("cannot find the config and data directories: set HOME (APPDATA on Windows)")
+    })?;
+    mcp::run(context).await.context("the MCP server stopped")
+}
+
 fn report(profile: Option<PathBuf>, max_context: u64) -> Result<()> {
+    let data = data_dir();
+    let delegated = match &data {
+        Some(dir) => delegation(dir)?,
+        None => delegate::Summary::default(),
+    };
+    // With no `--profile`, a user of delegation alone has no profile file.
+    let default_profile = profile.is_none();
     let path = match profile {
         Some(p) => p,
         None => default_profile_path(&data_dir_or_err()?),
     };
-    let file = std::fs::File::open(&path)
-        .with_context(|| format!("cannot open profile {}", path.display()))?;
-    let rep =
-        Report::from_reader(BufReader::new(file), max_context).context("cannot read profile")?;
-    print!("{}", rep.render(max_context));
+    match std::fs::File::open(&path) {
+        Ok(file) => {
+            let rep = Report::from_reader(BufReader::new(file), max_context)
+                .context("cannot read profile")?;
+            print!("{}", rep.render(max_context));
+        }
+        Err(e) if default_profile && e.kind() == io::ErrorKind::NotFound && delegated.calls > 0 => {
+            println!("no proxy requests");
+        }
+        Err(e) => {
+            return Err(e).with_context(|| format!("cannot open profile {}", path.display()));
+        }
+    }
+    print!("{}", delegated.render());
     Ok(())
+}
+
+fn delegation(data: &Path) -> Result<delegate::Summary> {
+    delegate::summary(&delegate::records_path(data)).context("cannot read the delegation records")
 }
 
 fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter::Source> {
