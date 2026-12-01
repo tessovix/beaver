@@ -4,13 +4,15 @@
 //! `0.0.0.0`: the container publishes the port on a loopback address of the host. Each request
 //! needs a local `Host` header, so that another web page cannot reach it with DNS rebinding. It
 //! sends no CORS header. A `POST` needs the origin of this page. The routes that read or change
-//! the setup need a token that is new for each run. The page and its files are in the program.
+//! the setup or the providers need a token that is new for each run. The page and its files are in
+//! the program.
 
 mod agents;
 mod api;
 mod config;
 mod guard;
 mod manage;
+mod providers;
 mod token;
 
 #[cfg(test)]
@@ -43,6 +45,7 @@ const APP_JS: &str = include_str!("ui/assets/app.js");
 const HEATMAP_JS: &str = include_str!("ui/assets/heatmap.js");
 const AGENTS_JS: &str = include_str!("ui/assets/agents.js");
 const SETTINGS_JS: &str = include_str!("ui/assets/settings.js");
+const PROVIDERS_JS: &str = include_str!("ui/assets/providers.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -124,6 +127,7 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/heatmap.js", get(|| asset(SCRIPT, HEATMAP_JS)))
         .route("/agents.js", get(|| asset(SCRIPT, AGENTS_JS)))
         .route("/settings.js", get(|| asset(SCRIPT, SETTINGS_JS)))
+        .route("/providers.js", get(|| asset(SCRIPT, PROVIDERS_JS)))
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(source))
         .merge(manage::routes(manage))

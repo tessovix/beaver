@@ -6,11 +6,12 @@ use std::task::{Context, Poll};
 use std::time::Instant;
 
 use axum::body::Bytes;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 
-use super::{AppState, elapsed_ms, header_str, is_anthropic, now_ms};
+use super::{AppState, elapsed_ms, error_response, header_str, is_anthropic, now_ms};
 use crate::price::Seller;
 use crate::profile::{Api, Features, Row, agent_from_ua};
 use crate::usage::UsageTap;
@@ -117,6 +118,21 @@ impl Drop for Guard {
             tracing::warn!("profile queue full or closed; row dropped");
         }
     }
+}
+
+const REDIRECT: &str = "The saved provider sent a redirect. Beaver does not follow it. Check \
+     the base address of the provider.";
+
+/// The reply to a redirect of a saved provider. The row of the request gets the error. The
+/// client must not follow a redirect with its Beaver key to another host.
+pub(super) fn refuse_redirect(guard: Option<Guard>) -> Response {
+    tracing::warn!("the saved provider sent a redirect");
+    if let Some(mut g) = guard {
+        g.row.status = StatusCode::BAD_GATEWAY.as_u16();
+        g.row.error = Some("upstream_redirect".to_owned());
+        g.finished = true;
+    }
+    error_response(StatusCode::BAD_GATEWAY, REDIRECT, "bad_gateway")
 }
 
 type UpstreamStream = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;

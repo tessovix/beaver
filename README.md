@@ -23,12 +23,14 @@ cargo build --release -p tessovix-beaver
 | `beaver report` | Statistics from the proxy rows |
 
 Beaver sends no usage data to Tessovix or to another party. The proxy sends your request to the
-provider that you use, with your own key.
+provider that you use, with your own key. You can save that key in Beaver
+([Saved keys](#saved-keys)).
 
 ## Proxy
 
 `beaver serve` listens on `127.0.0.1:4000` by default. [Ports](#ports) shows how to change the
 port. `--listen ADDR` selects a full address. It sends each request to the provider with your key.
+A request with the Beaver key goes to a [saved provider](#saved-keys).
 
 **NOTE:** For Claude Code, use an Anthropic API key. Beaver does not accept a Claude subscription
 sign-in.
@@ -47,6 +49,85 @@ valid. Setup removes a value only when it is equal to that address.
 
 On Linux, setup keeps the mode of a config file and of its backup. Only you can read a new config
 file that setup makes.
+
+## Saved keys
+
+You can save your provider keys in Beaver. Your agent then needs only one key: the Beaver key.
+
+1. Start `beaver`, and open the **Providers** view of the web page.
+2. Add a provider: select a preset, or type the base address. Beaver removes a final `/v1`.
+3. Add a key to the provider.
+4. Select the provider for each API that your agent uses.
+5. **CAUTION:** Beaver shows the new key one time. Select **Make a new Beaver key**, and copy
+   the key immediately.
+6. In your agent, set the base address to the proxy. Use the Beaver key as the API key.
+
+```mermaid
+flowchart LR
+    A["Agent"] -->|"Beaver key"| B["beaver proxy"]
+    A2["Agent"] -->|"own key"| B
+    B -->|"saved key"| S["Selected provider"]
+    B -->|"own key"| D["Default provider"]
+```
+
+The proxy with the Beaver key:
+
+- It accepts the key in `Authorization: Bearer` and in `x-api-key`.
+- It removes each header of your agent with `auth`, `api-key`, `apikey`, `token`, `secret`,
+  `cookie`, or `account` in its name. It also removes `openai-organization` and `openai-project`.
+- It then adds the saved key. The other headers stay, for example `anthropic-version`.
+- It sends the first key that is on. It does not try the next key after an error.
+- It does not change the model name, and it does not translate between APIs.
+- It serves only the paths below `/v1`.
+- It does not follow a redirect of the provider. It returns 502.
+- It returns 400 if the API has no selected provider, or the provider has no usable key.
+- It returns 400 if the provider address is this machine at the port of the proxy.
+- A request for your [local model](#local-model) goes to your engine, with no key.
+
+| API | Paths | Header that holds the saved key |
+|---|---|---|
+| Messages | `/v1/messages...` | `x-api-key`, or `Authorization: Bearer` (a provider setting) |
+| Responses | `/v1/responses...` | `Authorization: Bearer` |
+| Chat completions | `/v1/chat/completions` | `Authorization: Bearer` |
+
+A different path counts as Messages if the request has the `anthropic-version` header. Else it
+counts as chat completions.
+
+These rules apply to the keys:
+
+- A value that starts with `beaver-` and is not the current key gets 401. Nothing leaves Beaver.
+- A request without the Beaver key never gets a saved key. It goes on with the key of your agent.
+- A new Beaver key replaces the old key. Beaver saves only its SHA-256 hash.
+- Beaver does not save a Claude subscription sign-in. The proxy also refuses it with the Beaver
+  key.
+- A base address starts with `https://`. `http://` works only for `127.0.0.1`, `[::1]`, and
+  `localhost`.
+- A new base address removes the saved keys of that provider. Type them again.
+- Beaver saves 32 providers at the most, and 32 keys for each provider.
+- A running proxy reads the changes in some seconds. If `providers.json` is missing or not valid,
+  the proxy has no Beaver key and no provider.
+
+### Key storage
+
+| File | Location | Content |
+|---|---|---|
+| `providers.json` | Config directory ([Settings](#settings)) | Addresses, encrypted keys, selected providers, hash of the Beaver key |
+| `master.key` | Data directory ([Saved hours](#saved-hours)) | 32 random bytes that encrypt the keys |
+
+- Beaver encrypts each key with AES-256-GCM. The page shows only the last 4 characters of a key
+  that has 12 characters or more. There is no export.
+- On Linux, only your user can read the two files.
+- `BEAVER_MASTER_KEY` (64 hexadecimal characters) replaces `master.key`. Set it for each Beaver
+  process, also for the start at login.
+- If the master key is missing or wrong, Beaver uses no saved key and shows an error. You can only
+  remove keys and providers.
+- If you lose the master key, remove the saved keys. Then add them again.
+
+**WARNING:** The encryption protects a copied file, or a backup of one of the two directories. It
+does not protect against a program that runs as your user. Such a program can read both files.
+
+**WARNING:** With `--listen` on a network address, other machines can reach the proxy. The Beaver
+key then travels without encryption. Keep the proxy on a loopback address.
 
 ## Token meter
 
@@ -250,6 +331,7 @@ port) and `--no-open`.
 |---|---|
 | Overview | Cost by token type, models, sessions, tools with errors, and activity by weekday and hour, from the Claude Code logs and the saved hours |
 | Agents | The state of each agent, with Connect and Remove buttons |
+| Providers | Your providers and [saved keys](#saved-keys), the selected providers, and the Beaver key |
 | Settings | Both ports, local model, start at login, and the state of the proxy |
 
 - Connect and Remove first show the file, the key, the old value, the new value, and the backup.
@@ -257,7 +339,7 @@ port) and `--no-open`.
 - If the old value or the new value changes after the preview, Beaver writes nothing. For
   example, the proxy port changed. Look at the change again.
 - The program prints the address of the page. The address ends with a token that is new for each
-  run. The Agents and Settings views need that address.
+  run. The Agents, Providers, and Settings views need that address.
 - Stop the program with Ctrl-C. This also stops the proxy that `beaver` started.
 - If a Beaver proxy already runs on the port, `beaver` starts only the page.
 - If a different program uses the port, `beaver` stops with an error.
@@ -272,8 +354,9 @@ Security of the page:
 - Each change needs the origin of the page and the token.
 - **WARNING:** The page has no sign-in. Another user of the same machine can read the report while
   it runs. That user can also see the command line of the browser, which holds the token. With
-  the token, that user can change your Beaver settings and agent connections. Do not run the page
-  on a machine that you share with persons you do not trust.
+  the token, that user can change your Beaver settings, agent connections, and providers. That
+  user can make a new Beaver key, and then use your saved keys through the proxy. Do not run the
+  page on a machine that you share with persons you do not trust.
 
 ## Ports
 
@@ -404,6 +487,12 @@ docker compose -f compose.yaml -f compose.agents.yaml up -d
   that is not installed. See the caution about directories above.
 - To connect Claude Code, set `apiKeyHelper`, or `ANTHROPIC_API_KEY` in `env`, in its
   `settings.json`. The container does not see the environment variables of your machine.
+
+**Saved keys.** The two volumes keep `providers.json` and `master.key` after a restart. The
+command `docker compose down -v` deletes them.
+
+- `compose.yaml` does not pass `BEAVER_MASTER_KEY` to the container.
+- A provider address with `localhost` or `127.0.0.1` means the container, not your machine.
 
 **Local engine.** Your machine has the name `host.docker.internal` in the container. For example,
 set the engine address `http://host.docker.internal:8081` on the Settings view. On Linux, the

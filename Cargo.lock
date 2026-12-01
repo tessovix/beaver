@@ -1600,6 +1600,7 @@ name = "tessovix-beaver"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
  "clap",
  "jiff",

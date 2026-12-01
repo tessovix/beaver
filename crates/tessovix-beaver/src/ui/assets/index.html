@@ -14,6 +14,7 @@
     <nav class="views" aria-label="Views">
       <button type="button" data-view="overview" aria-current="page">Overview</button>
       <button type="button" data-view="agents">Agents</button>
+      <button type="button" data-view="providers">Providers</button>
       <button type="button" data-view="settings">Settings</button>
     </nav>
   </header>
@@ -102,6 +103,67 @@
       <div id="agents" class="cards"></div>
     </div>
 
+    <div id="view-providers" hidden>
+      <h2>Providers</h2>
+      <p id="providers-status" class="message" role="status"></p>
+      <p id="providers-error" class="message flag" role="alert" hidden></p>
+      <div id="providers-body" hidden>
+        <section class="card">
+          <h3>Beaver key</h3>
+          <p id="beaver-state"></p>
+          <p id="beaver-url"></p>
+          <p class="hint">In your agent, set the base address to the proxy. Use the Beaver key as
+            the API key. The proxy then sends the request to the selected provider with the saved
+            key. Without the Beaver key, your agent's own key goes to the default provider.</p>
+          <div id="beaver-new" hidden>
+            <p><strong>Copy this key now. Beaver shows it one time.</strong></p>
+            <p><code id="beaver-key"></code></p>
+          </div>
+          <div class="actions">
+            <button type="button" id="beaver-make">Make a new Beaver key</button>
+          </div>
+        </section>
+
+        <h3>Selected provider</h3>
+        <p class="hint">One provider for each API. Beaver does not translate between APIs, and
+          does not change the model name.</p>
+        <div id="selected" class="settings"></div>
+
+        <h3>Your providers</h3>
+        <div id="providers" class="cards"></div>
+
+        <h3>Add a provider</h3>
+        <form id="add-provider" class="settings">
+          <label>Preset
+            <select name="preset"></select>
+          </label>
+          <label>Name
+            <input type="text" name="name" maxlength="64" required autocomplete="off">
+          </label>
+          <label>Base address
+            <input type="text" name="base_url" maxlength="2048" required autocomplete="off"
+              spellcheck="false" aria-describedby="base-note">
+          </label>
+          <p id="base-note" class="hint">Beaver removes a final /v1.</p>
+          <label>The Messages API sends the key in
+            <select name="messages_auth">
+              <option value="x-api-key">x-api-key header</option>
+              <option value="bearer">Authorization: Bearer header</option>
+            </select>
+          </label>
+          <div class="actions"><button type="submit" class="primary">Add provider</button></div>
+        </form>
+
+        <p id="providers-path" class="hint"></p>
+        <p class="hint">Beaver saves each key encrypted, and never shows it again. The encryption
+          protects a copied file. It does not protect against a program that runs as your
+          user.</p>
+        <p class="flag">Another user of this machine can see the page token.</p>
+        <p><a href="https://beaver.tessovix.com/terms/" target="_blank"
+          rel="noopener noreferrer">Terms of use</a></p>
+      </div>
+    </div>
+
     <div id="view-settings" hidden>
       <h2>Settings</h2>
       <p id="settings-status" class="message" role="status"></p>
@@ -150,5 +212,6 @@
   <script src="/app.js" defer></script>
   <script src="/agents.js" defer></script>
   <script src="/settings.js" defer></script>
+  <script src="/providers.js" defer></script>
 </body>
 </html>

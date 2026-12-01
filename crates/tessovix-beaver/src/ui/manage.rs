@@ -1,4 +1,5 @@
-//! The routes that read or change the setup. Each one needs the token of this run.
+//! The routes that read or change the setup or the providers. Each one needs the token of this
+//! run.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,10 +15,12 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::guard::single;
 use super::token::Token;
-use super::{agents, config};
+use super::{agents, config, providers};
 use crate::autostart::{LoginStart, SystemLogin};
 use crate::container::Place;
+use crate::paths::data_dir;
 use crate::ports::{Override, local_url};
+use crate::providers::Store;
 use crate::serve::error_response;
 use crate::settings::Settings;
 
@@ -42,12 +45,20 @@ pub struct Machine {
     pub login: Box<dyn LoginStart>,
     /// Where the program runs. In a container, it limits the files that the page can change.
     pub place: Place,
+    /// The saved providers. `None` if the data directory is not known.
+    pub providers: Option<Store>,
 }
 
 impl Machine {
     /// This machine at `place`, with the settings file at `settings_path`.
     pub fn system(settings_path: PathBuf, place: Place) -> Self {
+        // The provider file is in the config directory, next to the settings file.
+        let providers = settings_path
+            .parent()
+            .zip(data_dir())
+            .map(|(config, data)| Store::from_env(config, &data));
         Self {
+            providers,
             settings_path,
             windows: cfg!(windows),
             env: Box::new(|name| std::env::var(name).ok().filter(|v| !v.is_empty())),
@@ -190,6 +201,11 @@ pub(super) fn routes(state: Shared) -> Router {
         .route("/api/agents/apply", post(agents::apply))
         .route("/api/settings", get(config::show).post(config::save))
         .route("/api/autostart", post(config::autostart))
+        .route(
+            "/api/providers",
+            get(providers::show).post(providers::change),
+        )
+        .route("/api/providers/beaver-key", post(providers::beaver_key))
         .route_layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state),

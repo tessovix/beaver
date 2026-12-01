@@ -51,7 +51,10 @@ async fn rig(container: bool) -> Rig {
         prices: Prices::default(),
         rows,
         local: watch::channel(None).1,
-    });
+        providers: watch::channel(Default::default()).1,
+        listen_port: 0,
+    })
+    .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(run_on(listener, app, container));

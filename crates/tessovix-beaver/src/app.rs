@@ -191,7 +191,7 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
     let env = |name: &str| std::env::var(name).ok();
     let local = local_source(env(URL_VAR), env(MODEL_VAR))?;
     let proxy = match claim(port, &place).await? {
-        Port::Free(listener) => Some((listener, serve::prepare(None, local)?)),
+        Port::Free(listener) => Some((listener, serve::prepare(None, local, port)?)),
         Port::Beaver => None,
     };
     let page = ui::bind(&place.listen(ui_port), "--ui-port", &place).await?;

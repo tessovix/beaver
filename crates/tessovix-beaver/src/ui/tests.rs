@@ -11,8 +11,8 @@ use super::guard::is_local_host;
 use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
-    AGENTS_JS, APP_CSS, APP_JS, HEATMAP_JS, INDEX_HTML, Machine, RunInfo, SETTINGS_JS,
-    parse_listen, router, shown_address,
+    AGENTS_JS, APP_CSS, APP_JS, HEATMAP_JS, INDEX_HTML, Machine, PROVIDERS_JS, RunInfo,
+    SETTINGS_JS, parse_listen, router, shown_address,
 };
 use crate::container::Place;
 use crate::meter::Source;
@@ -172,6 +172,7 @@ async fn page_and_files_have_the_security_headers() {
         ("/heatmap.js", "text/javascript"),
         ("/agents.js", "text/javascript"),
         ("/settings.js", "text/javascript"),
+        ("/providers.js", "text/javascript"),
     ] {
         let response = server.get(path).await;
         assert_eq!(response.status(), 200, "{path}");
@@ -264,13 +265,18 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
     for forbidden in ["<style", " style=", "<script>", " onclick=", " onload="] {
         assert!(!INDEX_HTML.contains(forbidden), "{forbidden}");
     }
+    // The page has one link to another site. It loads no file from there.
+    let link = r#"<a href="https://beaver.tessovix.com/terms/""#;
+    assert_eq!(INDEX_HTML.matches(link).count(), 1);
+    let index = INDEX_HTML.replace(link, "");
     let assets = [
-        INDEX_HTML,
+        index.as_str(),
         APP_CSS,
         APP_JS,
         HEATMAP_JS,
         AGENTS_JS,
         SETTINGS_JS,
+        PROVIDERS_JS,
     ];
     for asset in assets {
         for forbidden in ["http://", "https://", "@import", "innerHTML"] {

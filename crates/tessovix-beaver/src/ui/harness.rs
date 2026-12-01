@@ -17,6 +17,7 @@ use crate::container::Place;
 use crate::meter::Source;
 use crate::ports::Override;
 use crate::price::Prices;
+use crate::providers::Store;
 use crate::settings::{Settings, settings_path};
 
 pub(super) struct TempDir(pub(super) PathBuf);
@@ -118,7 +119,13 @@ impl Rig {
             let mounts = mounted.iter().map(|dir| home.0.join(dir)).collect();
             Place::Container { mounts }
         });
+        let providers = Store::new(
+            &home.0.join("config/beaver"),
+            &home.0.join("data/beaver"),
+            None,
+        );
         let machine = Machine {
+            providers: Some(providers),
             settings_path: path,
             windows: false,
             env: Box::new(move |name| match name {

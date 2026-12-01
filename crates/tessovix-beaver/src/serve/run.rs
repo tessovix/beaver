@@ -7,11 +7,13 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 use super::host::protect;
+use super::keys::watch_providers;
 use super::reload::{RELOAD_EVERY, watch_local};
 use super::{LocalSource, ServeConfig, router};
-use crate::paths::{data_dir, default_profile_path, load_or_create_salt};
+use crate::paths::{config_dir, data_dir, default_profile_path, load_or_create_salt};
 use crate::price::Prices;
 use crate::profile::spawn_writer;
+use crate::providers::Store;
 
 /// Runs the proxy on `listen` until it stops. `profile` defaults to `<data dir>/profile.jsonl`.
 /// `container` is true in container mode.
@@ -21,15 +23,17 @@ pub async fn run(
     local: LocalSource,
     container: bool,
 ) -> anyhow::Result<()> {
-    let app = prepare(profile, local)?;
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("cannot listen on {listen}"))?;
+    let address = listener.local_addr().context("cannot read the address")?;
+    let app = prepare(profile, local, address.port())?;
     run_on(listener, app, container).await
 }
 
-/// Opens the files of the proxy and builds its router. Call it in a Tokio runtime.
-pub fn prepare(profile: Option<PathBuf>, local: LocalSource) -> anyhow::Result<Router> {
+/// Opens the files of the proxy and builds its router. `port` is the port of its listener. Call
+/// it in a Tokio runtime.
+pub fn prepare(profile: Option<PathBuf>, local: LocalSource, port: u16) -> anyhow::Result<Router> {
     let dir = data_dir().ok_or_else(|| {
         anyhow::anyhow!("cannot find data dir: set XDG_DATA_HOME or HOME (LOCALAPPDATA on Windows)")
     })?;
@@ -42,14 +46,20 @@ pub fn prepare(profile: Option<PathBuf>, local: LocalSource) -> anyhow::Result<R
         tracing::info!(model = local.model(), url = %local.base(), "local model on");
     }
     tracing::info!(profile = %path.display(), "request profile");
-    Ok(router(ServeConfig {
+    // With no config directory, there is no saved provider.
+    let store = config_dir().map(|config| Store::from_env(&config, &dir));
+    let providers = watch_providers(store, RELOAD_EVERY);
+    router(ServeConfig {
         anthropic_base,
         openai_base,
         salt,
         prices: Prices::load(&dir),
         rows,
         local,
-    }))
+        providers,
+        listen_port: port,
+    })
+    .context("cannot start the HTTP client")
 }
 
 /// Serves the proxy router `app` on `listener` until it stops. A listener on a loopback address,

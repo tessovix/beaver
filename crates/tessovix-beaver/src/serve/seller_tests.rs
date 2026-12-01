@@ -1,6 +1,8 @@
 //! The seller of a proxy request follows the upstream address of its route. No request leaves the
 //! test.
 
+#![allow(clippy::expect_used, reason = "test code")]
+
 use std::time::Instant;
 
 use axum::http::{HeaderMap, HeaderValue};
@@ -25,7 +27,10 @@ fn cost(anthropic_base: &str, openai_base: &str, anthropic: bool) -> Option<f64>
         prices: Prices::default(),
         rows,
         local: watch::channel(None).1,
-    });
+        providers: watch::channel(Default::default()).1,
+        listen_port: 0,
+    })
+    .expect("the HTTP client starts");
     let mut headers = HeaderMap::new();
     if anthropic {
         headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
