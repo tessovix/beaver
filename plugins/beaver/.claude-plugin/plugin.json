@@ -1,0 +1,9 @@
+{
+  "name": "beaver",
+  "version": "0.0.1",
+  "description": "Give a task to a model of a provider that you saved in Beaver.",
+  "author": {
+    "name": "Tessovix"
+  },
+  "license": "Apache-2.0"
+}

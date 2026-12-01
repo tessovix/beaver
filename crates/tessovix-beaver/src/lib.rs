@@ -4,6 +4,8 @@ pub mod app;
 pub mod autostart;
 pub mod browser;
 pub mod container;
+pub mod delegate;
+pub mod mcp;
 pub mod meter;
 pub mod models;
 pub mod paths;

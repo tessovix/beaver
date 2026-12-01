@@ -34,6 +34,7 @@ struct ProviderView {
     name: String,
     base_url: String,
     messages_auth: MessagesAuth,
+    delegate: bool,
     keys: Vec<KeyView>,
     /// The model list of this address, after the first try.
     models: Option<ListView>,
@@ -108,6 +109,7 @@ fn provider_view(provider: &Provider, master: Option<&MasterKey>, lists: &Cache)
         name: provider.name.clone(),
         base_url: provider.base_url.clone(),
         messages_auth: provider.messages_auth,
+        delegate: provider.delegate,
         keys,
         models: lists
             .list(&provider.id, &provider.base_url)

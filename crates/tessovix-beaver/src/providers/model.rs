@@ -117,6 +117,9 @@ pub struct Provider {
     /// How the Messages API gets the key.
     #[serde(default)]
     pub messages_auth: MessagesAuth,
+    /// True if a coding agent can give a task and files to this provider.
+    #[serde(default)]
+    pub delegate: bool,
     /// The keys, in the order of the user.
     pub keys: Vec<SavedKey>,
 }
@@ -191,6 +194,13 @@ impl ProviderFile {
     /// True if a provider has a saved key.
     pub fn has_keys(&self) -> bool {
         self.providers.iter().any(|p| !p.keys.is_empty())
+    }
+
+    /// The text of each saved key. `None` if the master key does not open one of them.
+    pub(crate) fn key_texts(&self, master: &MasterKey) -> Option<Vec<String>> {
+        let keys = self.providers.iter();
+        keys.flat_map(|p| p.keys.iter().map(|key| p.open(key, master)))
+            .collect()
     }
 
     /// Reads and checks the text of the file.

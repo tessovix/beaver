@@ -1,9 +1,11 @@
-// The model list of a provider, and the "free only" switch of a key.
+// The model list of a provider, the "free only" switch of a key, and the delegation switch.
 // A provider gives the model ids: put them in text nodes only.
 "use strict";
 
 const MAX_MODEL_ROWS = 200;
 const FREE_ONLY_NOTE = "Beaver refuses other models. The provider decides what it charges.";
+const DELEGATE_NOTE = "The task and the files that it names go to this provider. A free "
+  + "provider can keep them or train a model on them.";
 const PRICES = [
   ["input", "Input"],
   ["output", "Output"],
@@ -24,6 +26,23 @@ function freeOnlySwitch(checked, what, save) {
   });
   label.append(box, element("span", "Free only"));
   wrap.append(label, element("p", FREE_ONLY_NOTE, "hint"));
+  return wrap;
+}
+
+// The consent of the user: with it off, a coding agent cannot give a task to this provider.
+function delegateSwitch(provider) {
+  const wrap = element("div", undefined, "key");
+  const label = element("label", undefined, "toggle");
+  const box = element("input");
+  box.type = "checkbox";
+  box.checked = provider.delegate;
+  box.setAttribute("aria-label", `Allow delegation to ${provider.name}`);
+  box.addEventListener("change", async () => {
+    const body = { action: "set_delegate", id: provider.id, delegate: box.checked };
+    if (!(await change(body, "Saved."))) box.checked = provider.delegate;
+  });
+  label.append(box, element("span", "Allow delegation."));
+  wrap.append(label, element("p", DELEGATE_NOTE, "hint"));
   return wrap;
 }
 
