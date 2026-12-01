@@ -126,13 +126,32 @@ fn a_path_that_is_not_utf8_is_refused() {
     assert_eq!(path_rule(Path::new(path)), Err(FileRule::Odd));
 }
 
-#[test]
-fn the_root_is_not_a_file_system_root_the_home_or_its_parent() {
-    let home = Path::new("/home/someone");
-    for bad in ["/", "/home", "/home/someone", "relative", ""] {
+fn root_cases(home: &str, refused: &[&str], accepted: &[&str]) {
+    let home = Path::new(home);
+    for bad in refused {
         assert!(!root_rule(Path::new(bad), home), "{bad:?}");
     }
-    for good in ["/home/someone/project", "/srv/project", "/home/other"] {
+    for good in accepted {
         assert!(root_rule(Path::new(good), home), "{good}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_root_is_not_a_file_system_root_the_home_or_its_parent() {
+    root_cases(
+        "/home/someone",
+        &["/", "/home", "/home/someone", "relative", ""],
+        &["/home/someone/project", "/srv/project", "/home/other"],
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn the_root_is_not_a_drive_root_the_home_or_its_parent() {
+    root_cases(
+        r"C:\Users\someone",
+        &[r"C:\", r"C:\Users", r"C:\Users\someone", "relative", r"\Users", ""],
+        &[r"C:\Users\someone\project", r"D:\project", r"C:\Users\other"],
+    );
 }
