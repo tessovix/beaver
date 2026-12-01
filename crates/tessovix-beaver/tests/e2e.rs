@@ -92,9 +92,11 @@ async fn rig() -> Rig {
         prices: Prices::default(),
         rows: spawn_writer(&profile).unwrap(),
         local: watch::channel(None).1,
+        providers: watch::channel(Default::default()).1,
+        listen_port: 0,
     };
     Rig {
-        proxy: spawn(router(cfg)).await,
+        proxy: spawn(router(cfg).unwrap()).await,
         seen,
         profile,
     }

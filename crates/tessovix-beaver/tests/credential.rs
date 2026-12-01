@@ -54,9 +54,11 @@ async fn rig(anthropic_base: Option<&str>) -> Rig {
         prices: Prices::default(),
         rows: spawn_writer(&profile).unwrap(),
         local: watch::channel(Some(LocalBackend::new(&engine_url, LOCAL_MODEL).unwrap())).1,
+        providers: watch::channel(Default::default()).1,
+        listen_port: 0,
     };
     Rig {
-        proxy: spawn(router(cfg)).await,
+        proxy: spawn(router(cfg).unwrap()).await,
         provider,
         engine,
         profile,

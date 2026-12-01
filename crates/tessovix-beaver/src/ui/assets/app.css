@@ -44,7 +44,7 @@ h2 { margin: 32px 0 8px; font-size: 1rem; }
 fieldset { display: flex; flex-wrap: wrap; margin: 0; padding: 0; border: 0; }
 legend { padding: 0; }
 
-fieldset span, button, input[type="text"], input[type="number"] {
+fieldset span, button, select, input[type="text"], input[type="number"], input[type="password"] {
   display: inline-block;
   min-height: 38px;
   padding: 6px 12px;
@@ -141,7 +141,13 @@ h3 { margin: 24px 0 8px; font: 700 0.95rem var(--mono); }
 .settings { display: flex; flex-direction: column; gap: 8px; max-width: 32rem; }
 .settings label { display: flex; flex-direction: column; }
 .toggle { display: flex; align-items: center; gap: 8px; min-height: 38px; }
-#settings-path { margin-top: 12px; overflow-wrap: anywhere; }
+#settings-path, #providers-path { margin-top: 12px; overflow-wrap: anywhere; }
+.key { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.key label { display: flex; flex-direction: column; max-width: 32rem; }
+.card .settings, details { margin-top: 16px; }
+summary { min-height: 38px; cursor: pointer; }
+a { color: var(--text); }
+#beaver-key { font-family: var(--mono); overflow-wrap: anywhere; user-select: all; }
 @media (max-width: 30rem) {
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: 8px; }

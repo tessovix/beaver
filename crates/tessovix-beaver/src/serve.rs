@@ -1,5 +1,6 @@
 //! Proxy: forwards agent requests unchanged and records one profile row each. A request that
-//! names the local model goes to the engine of the user. A Claude subscription sign-in is refused.
+//! names the local model goes to the engine of the user. A request with the Beaver key goes to a
+//! saved provider with its saved key. A Claude subscription sign-in is refused.
 
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -13,33 +14,39 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
-use crate::price::{Prices, Seller};
+use crate::price::Prices;
 use crate::profile::{Api, Row, extract};
+use crate::providers::Snapshot;
 use crate::usage::UsageTap;
 
+mod access;
 mod credential;
 mod guard;
 mod health;
 mod host;
+mod keys;
 mod local;
 mod reload;
 mod run;
 #[cfg(test)]
 mod seller_tests;
+mod state;
 
 pub use health::healthy;
+pub use keys::watch_providers;
 pub use local::{LocalBackend, LocalBackendError};
 pub use reload::LocalSource;
 pub use run::{prepare, run, run_on};
 
+use access::Caller;
 use guard::{Guard, Tapped};
+use state::{AppState, state};
 
 const ANTHROPIC_DEFAULT: &str = "https://api.anthropic.com";
 const OPENAI_DEFAULT: &str = "https://api.openai.com";
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 /// Route name of a profile row that stayed on the local engine.
 const ROUTE_LOCAL: &str = "local";
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Hop-by-hop headers (RFC 9110) plus the ones Beaver sets itself.
 const DROP_HEADERS: [&str; 11] = [
@@ -66,6 +73,10 @@ pub struct ServeConfig {
     /// Engine of the user for one model name; `None` sends each request to the provider. The
     /// sender can change the value while the proxy runs.
     pub local: watch::Receiver<Option<LocalBackend>>,
+    /// The saved providers and the Beaver key. See [`watch_providers`].
+    pub providers: watch::Receiver<Arc<Snapshot>>,
+    /// The port of the proxy. A saved provider at this port of this machine gets nothing.
+    pub listen_port: u16,
 }
 
 impl ServeConfig {
@@ -86,45 +97,22 @@ impl ServeConfig {
     }
 }
 
-struct Inner {
-    cfg: ServeConfig,
-    http: reqwest::Client,
-    /// The seller at `anthropic_base`.
-    anthropic_seller: Option<&'static Seller>,
-    /// The seller at `openai_base`.
-    openai_seller: Option<&'static Seller>,
-}
-
-type AppState = Arc<Inner>;
-
 /// Anthropic's version header selects the upstream, whatever the route.
 fn is_anthropic(headers: &HeaderMap) -> bool {
     headers.contains_key("anthropic-version")
 }
 
-fn state(cfg: ServeConfig) -> AppState {
-    let http = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .build()
-        .unwrap_or_default();
-    Arc::new(Inner {
-        http,
-        anthropic_seller: Seller::from_base_url(&cfg.anthropic_base),
-        openai_seller: Seller::from_base_url(&cfg.openai_base),
-        cfg,
-    })
-}
-
-/// Builds the router.
-pub fn router(cfg: ServeConfig) -> Router {
-    Router::new()
+/// Builds the router. Fails if the HTTP client cannot start.
+pub fn router(cfg: ServeConfig) -> Result<Router, reqwest::Error> {
+    let router = Router::new()
         .route(health::HEALTH_PATH, get(|| async { "ok" }))
         .route("/v1/messages", post(messages))
         .route("/v1/responses", post(responses))
         .route("/v1/chat/completions", post(chat))
         .fallback(other)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
-        .with_state(state(cfg))
+        .with_state(state(cfg)?);
+    Ok(router)
 }
 
 pub(crate) fn error_response(status: StatusCode, message: &str, kind: &str) -> Response {
@@ -175,17 +163,6 @@ fn elapsed_ms(t: Instant) -> u64 {
     u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The headers of the request that go to the provider.
-fn provider_headers(from: &HeaderMap) -> HeaderMap {
-    from.iter()
-        .filter(|(name, _)| {
-            let n = name.as_str();
-            !DROP_HEADERS.contains(&n) && n != "accept-encoding"
-        })
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect()
-}
-
 /// Forwards one request and returns the (tapped) upstream response.
 async fn forward(
     st: AppState,
@@ -195,12 +172,13 @@ async fn forward(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    // A refused request goes nowhere, and it has no profile row.
-    if credential::refuses(&headers, &st.cfg.anthropic_base) {
-        tracing::warn!("refused a request: the sign-in is not accepted");
-        let status = StatusCode::FORBIDDEN;
-        return error_response(status, credential::REFUSAL, "permission_error");
-    }
+    // The borrow of the channel ends with this statement, before any `.await`.
+    let providers = Arc::clone(&st.cfg.providers.borrow());
+    let target = uri.path_and_query().map_or(uri.path(), |pq| pq.as_str());
+    let caller = match access::admit(&headers, target, &providers, &st.cfg.anthropic_base) {
+        Ok(caller) => caller,
+        Err(refusal) => return access::reply(refusal),
+    };
     let started = Instant::now();
     let base = if is_anthropic(&headers) {
         &st.cfg.anthropic_base
@@ -223,8 +201,21 @@ async fn forward(
         let model = value.as_ref()?.get("model")?.as_str()?;
         local.target(&method, uri.path(), model)
     });
+    // A request for the local model needs no saved provider.
+    let saved = if local.is_none() && caller == Caller::Beaver {
+        let port = st.cfg.listen_port;
+        match access::upstream(&providers, uri.path(), &headers, port) {
+            Ok(upstream) => Some(upstream),
+            Err(refusal) => return access::reply(refusal),
+        }
+    } else {
+        None
+    };
     let mut guard = features.map(|(api, f)| {
         let mut guard = Guard::new(&st, api, &f, &headers, session_hdr, started);
+        if let Some(upstream) = saved {
+            guard.seller = upstream.seller;
+        }
         if local.is_some() {
             guard.row.route = ROUTE_LOCAL.to_owned();
             guard.row.route_reason = "local_model".to_owned();
@@ -233,15 +224,19 @@ async fn forward(
     });
 
     let is_local = local.is_some();
-    let (url, sent) = match local {
-        Some(url) => (url, LocalBackend::headers(&headers)),
-        None => {
-            let path = uri.path_and_query().map_or(uri.path(), |pq| pq.as_str());
-            (format!("{base}{path}"), provider_headers(&headers))
+    let (url, sent) = match (local, saved) {
+        (Some(url), _) => (url, LocalBackend::headers(&headers)),
+        (None, Some(upstream)) => {
+            let url = format!("{}{target}", upstream.base);
+            (url, access::saved_headers(&headers, upstream))
         }
+        (None, None) => (
+            format!("{base}{target}"),
+            access::provider_headers(&headers),
+        ),
     };
     let req = st
-        .http
+        .client(saved)
         .request(method, &url)
         .body(body)
         .headers(sent)
@@ -265,6 +260,9 @@ async fn forward(
             return error_response(StatusCode::BAD_GATEWAY, reason, "bad_gateway");
         }
     };
+    if saved.is_some() && up.status().is_redirection() {
+        return guard::refuse_redirect(guard);
+    }
     if let Some(g) = &mut guard {
         g.row.status = up.status().as_u16();
     }

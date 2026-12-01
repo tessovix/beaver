@@ -21,6 +21,7 @@ path = "src/bin/beaverw.rs"
 
 [dependencies]
 anyhow = { workspace = true }
+aws-lc-rs = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }

@@ -1,6 +1,6 @@
 # Beaver terms of use
 
-Beaver 0.0.1, in development. Last updated 2026-11-30.
+Beaver 0.0.1, in development. Last updated 2026-12-01.
 
 These terms tell you your responsibilities and the limits of the Beaver project when you use
 Beaver. By your use of Beaver, you accept them.
@@ -20,6 +20,11 @@ term and the license disagree about the software, the license applies.
   not a model provider.
 - You must obey the terms of each provider, coding agent, and service that you use with Beaver.
 - You pay all charges of your providers.
+- If you save a key in Beaver, Beaver keeps it encrypted on your machine. The encryption does not
+  protect against a program that runs as your user. Protect your machine, your keys, and your
+  Beaver key.
+- A person who has your Beaver key, or the token of the web page, can use your saved keys and
+  cause charges.
 
 **WARNING:** Some providers forbid more than one account or key for one person. Some forbid a
 change of keys or accounts to avoid a limit. If you do this, with or without Beaver, a provider

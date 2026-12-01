@@ -4,12 +4,14 @@ use serde_json::{Value, json};
 use crate::ui::harness::{Rig, error_of};
 use crate::ui::token::Token;
 
-const GET_PATHS: [&str; 2] = ["/api/agents", "/api/settings"];
-const POST_PATHS: [&str; 4] = [
+const GET_PATHS: [&str; 3] = ["/api/agents", "/api/settings", "/api/providers"];
+const POST_PATHS: [&str; 6] = [
     "/api/agents/preview",
     "/api/agents/apply",
     "/api/settings",
     "/api/autostart",
+    "/api/providers",
+    "/api/providers/beaver-key",
 ];
 
 /// A body that changes something, if the server accepts the request.
@@ -21,12 +23,17 @@ fn body(rig: &Rig, path: &str) -> Value {
             "after": format!("http://127.0.0.1:{}/v1", rig.proxy_port),
         }),
         "/api/settings" => json!({"port": rig.proxy_port.wrapping_add(1).max(1024)}),
+        "/api/providers" => json!({
+            "action": "add_provider", "name": "n", "base_url": "https://a.example",
+        }),
+        "/api/providers/beaver-key" => json!({}),
         _ => json!({"on": true}),
     }
 }
 
 fn assert_nothing_changed(rig: &Rig, settings: &str) {
     assert!(!rig.home.0.join(".codex").exists());
+    assert!(!rig.home.0.join("config/beaver/providers.json").exists());
     assert_eq!(
         std::fs::read_to_string(rig.settings_file()).unwrap(),
         settings
