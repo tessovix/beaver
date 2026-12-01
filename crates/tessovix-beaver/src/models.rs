@@ -20,6 +20,7 @@ mod tests;
 pub(crate) use cache::stamp;
 pub use cache::{Cache, ModelsError, Stamp};
 pub use fetch::{FetchError, TIMEOUT, Target, fetch};
+pub(crate) use parse::is_id;
 pub use update::{PlanError, plan, save, spawn_updates, update_due};
 
 /// Beaver gets a list again after this time.

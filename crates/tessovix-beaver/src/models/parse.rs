@@ -57,7 +57,8 @@ pub(super) fn parse(body: &[u8]) -> Option<BTreeMap<String, Model>> {
     (!models.is_empty()).then_some(models)
 }
 
-fn is_id(id: &str) -> bool {
+/// True if `id` is 1 to 200 visible ASCII characters.
+pub(crate) fn is_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_ID_BYTES && id.bytes().all(|b| b.is_ascii_graphic())
 }
 

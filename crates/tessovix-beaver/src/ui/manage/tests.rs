@@ -4,8 +4,13 @@ use serde_json::{Value, json};
 use crate::ui::harness::{Rig, error_of};
 use crate::ui::token::Token;
 
-const GET_PATHS: [&str; 3] = ["/api/agents", "/api/settings", "/api/providers"];
-const POST_PATHS: [&str; 7] = [
+const GET_PATHS: [&str; 4] = [
+    "/api/agents",
+    "/api/settings",
+    "/api/providers",
+    "/api/catalog",
+];
+const POST_PATHS: [&str; 8] = [
     "/api/agents/preview",
     "/api/agents/apply",
     "/api/settings",
@@ -13,6 +18,7 @@ const POST_PATHS: [&str; 7] = [
     "/api/providers",
     "/api/providers/beaver-key",
     "/api/providers/models",
+    "/api/catalog/refresh",
 ];
 
 /// A body that changes something, if the server accepts the request.
@@ -29,6 +35,7 @@ fn body(rig: &Rig, path: &str) -> Value {
         }),
         "/api/providers/beaver-key" => json!({}),
         "/api/providers/models" => json!({"provider": "p"}),
+        "/api/catalog/refresh" => json!({}),
         _ => json!({"on": true}),
     }
 }
@@ -36,6 +43,7 @@ fn body(rig: &Rig, path: &str) -> Value {
 fn assert_nothing_changed(rig: &Rig, settings: &str) {
     assert!(!rig.home.0.join(".codex").exists());
     assert!(!rig.home.0.join("config/beaver/providers.json").exists());
+    assert!(!rig.home.0.join("data/beaver/catalog.json").exists());
     assert_eq!(
         std::fs::read_to_string(rig.settings_file()).unwrap(),
         settings

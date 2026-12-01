@@ -3,6 +3,7 @@
 pub mod app;
 pub mod autostart;
 pub mod browser;
+pub mod catalog;
 pub mod container;
 pub mod delegate;
 pub mod mcp;

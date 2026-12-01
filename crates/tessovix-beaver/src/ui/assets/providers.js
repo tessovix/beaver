@@ -70,6 +70,12 @@ function form(submitLabel, fields, submit) {
 
 // Sends one change and shows the new state. Returns true on success.
 async function change(body, done) {
+  // A suggested address can have this text, which is not an account.
+  if (body.base_url?.includes("ACCOUNT_ID")) {
+    providersStatus("Not saved: replace ACCOUNT_ID in the base address with your account id.");
+    byId("providers-status").scrollIntoView({ block: "nearest" });
+    return false;
+  }
   providersStatus("Saving…");
   try {
     showProviders(await api("/api/providers", body));
@@ -164,7 +170,9 @@ function providerCard(provider) {
       }
     }),
   );
-  card.append(element("h3", provider.name), list, ...keys, modelSection(provider));
+  card.append(element("h3", provider.name));
+  if (provider.training) card.append(trainingNote(provider.training));
+  card.append(list, ...keys, modelSection(provider));
   card.append(delegateSwitch(provider));
   card.append(addKeyForm(provider), editForm(provider), actions);
   return card;

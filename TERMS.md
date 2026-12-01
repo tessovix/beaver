@@ -41,6 +41,9 @@ can block your keys or your accounts, also paid ones. This is your decision and 
 - The proxy sends your request to the provider or the engine that you select. The terms and the
   privacy rules of that provider apply.
 - A provider, and a free service in particular, can keep your data or train a model on it.
+- When you open the Providers view, Beaver asks `api.freellmapi.co`, a service of another person,
+  for a list of free models. The list and the data labels of Beaver can be wrong or old. Read the
+  terms of a provider before you use it.
 - If you allow delegation for a provider, Beaver sends the task and the files that the task names
   to that provider. Your agent selects the files. Check them before you permit the tool call. The
   file rules of Beaver cannot find each secret.

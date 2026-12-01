@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::manage::{Failure, Manage, Shared, accept, blocking};
 use super::models::{ListView, list_view, now_ms};
+use crate::catalog::{Training, by_base_url};
 use crate::models::Cache;
 use crate::providers::{
     Change, MasterKey, MessagesAuth, PRESETS, Preset, Provider, ProviderError, ProviderFile,
@@ -35,6 +36,8 @@ struct ProviderView {
     base_url: String,
     messages_auth: MessagesAuth,
     delegate: bool,
+    /// The training label, if the address is in the table of suggested providers.
+    training: Option<Training>,
     keys: Vec<KeyView>,
     /// The model list of this address, after the first try.
     models: Option<ListView>,
@@ -110,6 +113,7 @@ fn provider_view(provider: &Provider, master: Option<&MasterKey>, lists: &Cache)
         base_url: provider.base_url.clone(),
         messages_auth: provider.messages_auth,
         delegate: provider.delegate,
+        training: by_base_url(&provider.base_url).map(|row| row.training),
         keys,
         models: lists
             .list(&provider.id, &provider.base_url)

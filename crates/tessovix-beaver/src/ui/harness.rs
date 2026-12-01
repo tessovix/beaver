@@ -13,6 +13,7 @@ use tokio::net::TcpListener;
 use super::manage::Manage;
 use super::{Machine, RunInfo, router};
 use crate::autostart::LoginStart;
+use crate::catalog;
 use crate::container::Place;
 use crate::meter::Source;
 use crate::ports::Override;
@@ -89,6 +90,8 @@ pub(super) struct Options {
     pub(super) ui_override: Option<Override>,
     /// Container mode with these mounted directories of the home.
     pub(super) container: Option<Vec<&'static str>>,
+    /// A fake catalog service. Without one, the address has no server.
+    pub(super) catalog: Option<catalog::Source>,
 }
 
 impl Rig {
@@ -125,8 +128,14 @@ impl Rig {
             &home.0.join("data/beaver"),
             None,
         );
+        let no_service = format!("http://127.0.0.1:{}/v1/latest", free_port().await);
+        let catalog = options.catalog.unwrap_or(catalog::Source {
+            url: no_service,
+            key: catalog::PINNED_KEY,
+        });
         let machine = Machine {
             providers: Some(providers),
+            catalog,
             settings_path: path,
             windows: false,
             env: Box::new(move |name| match name {
