@@ -11,6 +11,7 @@ use axum::response::Response;
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 
+use super::send::UpstreamStream;
 use super::{AppState, elapsed_ms, error_response, header_str, is_anthropic, now_ms};
 use crate::price::{Price, Seller};
 use crate::profile::{Api, Features, Row, agent_from_ua};
@@ -147,8 +148,6 @@ pub(super) fn refuse_redirect(guard: Option<Guard>) -> Response {
     }
     error_response(StatusCode::BAD_GATEWAY, REDIRECT, "bad_gateway")
 }
-
-type UpstreamStream = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
 
 /// Response body that passes chunks through untouched while feeding the guard.
 pub(super) struct Tapped {

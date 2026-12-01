@@ -50,6 +50,7 @@ const SETTINGS_JS: &str = include_str!("ui/assets/settings.js");
 const PROVIDERS_JS: &str = include_str!("ui/assets/providers.js");
 const MODELS_JS: &str = include_str!("ui/assets/models.js");
 const CATALOG_JS: &str = include_str!("ui/assets/catalog.js");
+const ROTATION_JS: &str = include_str!("ui/assets/rotation.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -134,6 +135,7 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/providers.js", get(|| asset(SCRIPT, PROVIDERS_JS)))
         .route("/models.js", get(|| asset(SCRIPT, MODELS_JS)))
         .route("/catalog.js", get(|| asset(SCRIPT, CATALOG_JS)))
+        .route("/rotation.js", get(|| asset(SCRIPT, ROTATION_JS)))
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(source))
         .merge(manage::routes(manage))

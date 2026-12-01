@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::{Route, Snapshot, Upstream};
 use crate::providers::change::apply;
-use crate::providers::{ApiKind, MasterKey, ProviderFile, crypto};
+use crate::providers::{ApiKind, MasterKey, OffCause, OffReason, ProviderFile, crypto};
 
 const APIS: [ApiKind; 3] = [ApiKind::Chat, ApiKind::Messages, ApiKind::Responses];
 
@@ -177,4 +177,87 @@ fn the_free_only_switch_of_the_first_enabled_key_applies() {
     assert!(!free_only(&saved));
     saved.providers[0].keys[0].enabled = false;
     assert!(free_only(&saved));
+}
+
+/// The id and the header value of each candidate of the chat route.
+fn candidates(file: &ProviderFile) -> Vec<(String, String)> {
+    let snapshot = Snapshot::build(file, Some(&master()));
+    let upstream = ready(&snapshot, ApiKind::Chat);
+    let first = upstream.keys.first();
+    assert!(first.is_none_or(|key| key.auth == upstream.auth.1));
+    let keys = upstream.keys.iter();
+    keys.map(|k| (k.id.clone(), k.auth.to_str().unwrap().to_owned()))
+        .collect()
+}
+
+#[test]
+fn rotation_uses_the_enabled_keys_that_open_with_one_free_only_value() {
+    let keys = ["off", "bad", "one", "free", "two"];
+    let mut file = file("https://a.example", "bearer", &keys);
+    assert!(candidates(&file).is_empty(), "no rotation");
+    file.providers[0].rotate = true;
+    file.providers[0].keys[0].enabled = false;
+    file.providers[0].keys[0].free_only = true;
+    file.providers[0].keys[1].ciphertext = "00".repeat(20);
+    file.providers[0].keys[3].free_only = true;
+    let ids: Vec<_> = file.providers[0]
+        .keys
+        .iter()
+        .map(|k| k.id.clone())
+        .collect();
+    let want = |index: usize, key: &str| (ids[index].clone(), format!("Bearer {key}"));
+    assert_eq!(candidates(&file), [want(2, "one"), want(4, "two")]);
+    let snapshot = Snapshot::build(&file, Some(&master()));
+    let upstream = ready(&snapshot, ApiKind::Chat);
+    assert!(!upstream.free_only && upstream.keys[0].auth.is_sensitive());
+    let shown = format!("{snapshot:?}");
+    assert!(shown.contains("Candidate"), "{shown}");
+    assert!(!shown.contains("Bearer"), "{shown}");
+    assert!(!shown.contains(&file.providers[0].keys[2].ciphertext));
+    // The first enabled key decides, also if the master key does not open it.
+    file.providers[0].keys[1].free_only = true;
+    assert_eq!(candidates(&file), [want(3, "free")]);
+    assert!(ready(&Snapshot::build(&file, Some(&master())), ApiKind::Chat).free_only);
+    // The model list and delegation use only the first enabled key.
+    let route = Snapshot::route_of(&file.providers[0], ApiKind::Chat, Some(&master()));
+    assert!(matches!(route, Route::Unreadable));
+}
+
+#[test]
+fn rotation_with_no_usable_key_is_not_ready() {
+    let mut file = file("https://a.example", "bearer", &["one"]);
+    file.providers[0].rotate = true;
+    let route = |file: &ProviderFile, master: Option<&MasterKey>| {
+        format!("{:?}", Snapshot::build(file, master).route(ApiKind::Chat))
+    };
+    assert_eq!(route(&file, None), "Unreadable");
+    file.providers[0].keys[0].enabled = false;
+    assert_eq!(route(&file, Some(&master())), "NoKey");
+}
+
+#[test]
+fn a_key_that_beaver_turned_off_still_decides_the_free_only_value() {
+    for (free_first, rotate) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut file = file("https://a.example", "bearer", &["one", "two"]);
+        file.providers[0].rotate = rotate;
+        file.providers[0].keys[0].free_only = free_first;
+        file.providers[0].keys[1].free_only = !free_first;
+        file.providers[0].keys[0].enabled = false;
+        // The user turned the key off: the next enabled key is the first one.
+        let snapshot = Snapshot::build(&file, Some(&master()));
+        assert_eq!(ready(&snapshot, ApiKind::Chat).free_only, !free_first);
+        file.providers[0].keys[0].off_reason = Some(OffReason {
+            cause: OffCause::Blocked,
+            at_ms: 1,
+        });
+        let snapshot = Snapshot::build(&file, Some(&master()));
+        assert!(matches!(snapshot.route(ApiKind::Chat), Route::NoKey));
+        // Delegation and the model list use this function.
+        let route = Snapshot::route_of(&file.providers[0], ApiKind::Chat, Some(&master()));
+        assert!(matches!(route, Route::NoKey), "{route:?}");
+        // A key with the same value is usable.
+        file.providers[0].keys[1].free_only = free_first;
+        let snapshot = Snapshot::build(&file, Some(&master()));
+        assert_eq!(ready(&snapshot, ApiKind::Chat).free_only, free_first);
+    }
 }

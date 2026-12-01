@@ -81,7 +81,8 @@ The proxy with the Beaver key:
 - It removes each header of your agent with `auth`, `api-key`, `apikey`, `token`, `secret`,
   `cookie`, or `account` in its name. It also removes `openai-organization` and `openai-project`.
 - It then adds the saved key. The other headers stay, for example `anthropic-version`.
-- It sends the first key that is on. It does not try the next key after an error.
+- It sends the first [usable key](#usable-keys). It does not try the next key after an error,
+  unless [key rotation](#key-rotation) is on for the provider.
 - If that key has [Free only](#free-only), it sends only requests for free models.
 - It does not change the model name, and it does not translate between APIs.
 - It serves only the paths below `/v1`.
@@ -113,9 +114,75 @@ These rules apply to the keys:
 - A running proxy reads the changes in some seconds. If `providers.json` is missing or not valid,
   the proxy has no Beaver key and no provider.
 
+### Usable keys
+
+The proxy, delegation, and the model list use only the usable keys of a provider:
+
+- A usable key is on, and has the same [Free only](#free-only) value as the first key.
+- The first key is the first one that is on, or that Beaver turned off. So a key that Beaver
+  turns off does not move your requests from a free key to a paid key, or the reverse.
+- To change that, enable or disable the key that Beaver turned off. This applies also with
+  rotation off.
+
+### Key rotation
+
+Rotation lets the proxy use the next saved key of the selected provider after a key error or a
+rate limit. Each provider has a switch **Use the next key after a limit or a key error**. It is
+off until you turn it on.
+
+**WARNING:** A provider can forbid this. It can block these keys and your accounts, also paid
+ones. Read the [terms of use](TERMS.md) and the terms of your provider.
+
+```mermaid
+flowchart TD
+    R["Request with the Beaver key"] --> F{"A key with no pause?"}
+    F -->|"no"| L["429 from Beaver, nothing goes out"]
+    F -->|"yes"| S["Send with the first such key"]
+    S --> Q{"401, 402, 429, or a 403 block?"}
+    Q -->|"no"| C["The client gets the reply"]
+    Q -->|"yes"| N{"A further key, and 45 s or less?"}
+    N -->|"yes"| S
+    N -->|"no"| C
+```
+
+The proxy uses the [usable keys](#usable-keys), in their order. It uses the first key with no
+pause until that key fails. It does not take turns.
+
+| Reply of the provider | What Beaver does |
+|---|---|
+| 429 | Pauses the key for the time of `Retry-After` (24 hours at the most). With no time: 60 seconds, which doubles for each further 429 of the key, up to 10 minutes. A 429 during a pause of the key does not count. A success starts the count again |
+| 402 | Pauses the key for 1 hour |
+| 401 | Tries the next key. If a later key of the same request succeeds, turns off each key that got 401. Else pauses them for 1 hour |
+| 403 with the word `suspended`, `banned`, `revoked`, or `deactivated` in the first 64 KiB | Turns off the key |
+| Each other 403 | Returns the reply unchanged |
+
+- Beaver tries each key one time for each request at the most. It starts no new try after 45
+  seconds. A try that runs can take longer.
+- If no further key can be used, the client gets the last reply of the provider.
+- If each key is paused, Beaver replies 429 with `Retry-After`. Nothing leaves Beaver.
+- A key that Beaver turned off stays off until you change it, for example with **Enable**. The
+  page shows the reason.
+- A new base address turns rotation off.
+- The proxy keeps the pauses in memory. A restart ends them. The page can show an old pause
+  until the proxy writes the next change.
+- One request gives one profile row, for the reply that the client gets.
+- [Delegation](#plugin-for-claude-code) and the model list use the first usable key. They do
+  not rotate.
+
+Beaver does **not** do these:
+
+- It does not change the provider or the model.
+- It does not try again after a 5xx reply, a network error, a timeout, or a redirect. A second
+  send can cost two times.
+- It does not try again after the first byte of a reply goes to your agent.
+- It does not count your quota. A provider decides its limits.
+- It does not rotate a request without the Beaver key, or a request for your local model.
+- It does not make accounts or keys.
+
 ### Model list
 
-Beaver gets the model list of each provider from `/v1/models`, with the first key that is on.
+Beaver gets the model list of each provider from `/v1/models`, with the first
+[usable key](#usable-keys).
 
 - It gets the list after you add a key on the page, and when you select **Update model list**.
 - A running proxy gets it again each 6 hours, and at its start if the list is older.
@@ -143,8 +210,10 @@ own price table. The default provider never gets a price from a list.
 
 ### Free only
 
-Each key has a **Free only** switch. It applies when that key is the first key that is on. It
-applies only to a request with the Beaver key. Your local model has no such rule.
+Each key has a **Free only** switch. It applies when that key is the first
+[usable key](#usable-keys). It applies only to a request with the Beaver key. Your local model
+has no such rule. With [key rotation](#key-rotation), each key that the proxy uses has the same
+value.
 
 - `GET /v1/models` gives only the free models. Beaver replies itself.
 - Each other request, except `GET` and `HEAD`, must name a free model in a JSON object.
@@ -217,10 +286,12 @@ free access tier.
 | `providers.json` | Config directory ([Settings](#settings)) | Addresses, encrypted keys, selected providers, hash of the Beaver key |
 | `master.key` | Data directory ([Saved hours](#saved-hours)) | 32 random bytes that encrypt the keys |
 | `models.json` | Data directory | The model list of each provider. It has no key |
+| `providers.lock` | Config directory | Empty. Only one Beaver process at a time changes `providers.json` |
+| `key-state.json` | Data directory | The pauses of [key rotation](#key-rotation): key ids, times, and statuses. It has no key |
 
 - Beaver encrypts each key with AES-256-GCM. The page shows only the last 4 characters of a key
   that has 12 characters or more. There is no export.
-- On Linux, only your user can read the three files.
+- On Linux, only your user can read these files.
 - `BEAVER_MASTER_KEY` (64 hexadecimal characters) replaces `master.key`. Set it for each Beaver
   process, also for the start at login.
 - If the master key is missing or wrong, Beaver uses no saved key and shows an error. You can only
@@ -266,8 +337,8 @@ flowchart LR
 These rules apply to `beaver-delegate`:
 
 - Beaver reads your providers again at each call. With delegation off, it sends nothing.
-- It uses the first key that is on. A [Free only](#free-only) key needs a free model of a list
-  from the last 24 hours.
+- It uses the first [usable key](#usable-keys). A [Free only](#free-only) key needs a free
+  model of a list from the last 24 hours.
 - It sends one request to `/v1/chat/completions` of the provider, not through the proxy. The
   request is not streamed. The model gets no tools.
 - It waits 10 minutes at the most, and reads 4 MiB of the reply at the most. It does not follow a

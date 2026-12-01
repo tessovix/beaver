@@ -48,6 +48,7 @@ fn target(port: u16) -> Target {
             local_port: Some(port),
             free_only: false,
             list: None,
+            keys: Vec::new(),
         },
     }
 }

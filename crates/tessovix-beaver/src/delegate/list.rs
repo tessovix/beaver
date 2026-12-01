@@ -66,7 +66,7 @@ fn render(providers: &[&Provider], lists: &Cache, query: &Query, now_ms: u64) ->
             "\nProvider: {} (id {}). Model list age: {age}.",
             provider.name, provider.id
         );
-        match provider.keys.iter().find(|key| key.enabled) {
+        match provider.usable_keys().next() {
             None => out.push_str("No key is on, so a task cannot go to this provider.\n"),
             Some(key) if key.free_only => {
                 out.push_str("The key is \"Free only\": only free models work.\n");

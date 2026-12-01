@@ -174,6 +174,7 @@ async fn page_and_files_have_the_security_headers() {
         ("/settings.js", "text/javascript"),
         ("/providers.js", "text/javascript"),
         ("/catalog.js", "text/javascript"),
+        ("/rotation.js", "text/javascript"),
     ] {
         let response = server.get(path).await;
         assert_eq!(response.status(), 200, "{path}");

@@ -1,6 +1,7 @@
 //! What the proxy holds in memory: the hash of the Beaver key, and the ready upstream of each
 //! API. Pure: no I/O.
 
+use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use axum::http::{HeaderName, HeaderValue, header};
 use reqwest::Url;
 
 use super::crypto::{self, MasterKey};
-use super::{ApiKind, MessagesAuth, Provider, ProviderFile, from_hex};
+use super::{ApiKind, MessagesAuth, Provider, ProviderFile, SavedKey, from_hex};
 use crate::models::{Cache, ModelList};
 use crate::price::Seller;
 
@@ -35,6 +36,27 @@ pub struct Upstream {
     pub free_only: bool,
     /// The last good model list of this address.
     pub list: Option<Arc<ModelList>>,
+    /// With rotation, the keys that a request can use, in order. The first one is in `auth`.
+    /// Empty with no rotation.
+    pub keys: Vec<Candidate>,
+}
+
+/// One key that a request with rotation can use. Its `Debug` output shows only the id.
+pub struct Candidate {
+    /// Key id.
+    pub id: String,
+    /// The encrypted key as the file has it. It shows if the key changed.
+    pub ciphertext: String,
+    /// The value of the authentication header, marked as sensitive.
+    pub auth: HeaderValue,
+}
+
+impl fmt::Debug for Candidate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Candidate")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The state of one API.
@@ -84,16 +106,13 @@ impl Snapshot {
         self
     }
 
-    /// The state of one provider for `api`, with its first enabled key.
+    /// The state of one provider for `api`, with its first usable key.
     pub fn route_of(provider: &Provider, api: ApiKind, master: Option<&MasterKey>) -> Route {
-        // Version 1 uses the first enabled key only. It does not try a next key.
-        let Some(key) = provider.keys.iter().find(|k| k.enabled) else {
+        // This function does not try a next key.
+        let Some(key) = provider.usable_keys().next() else {
             return Route::NoKey;
         };
-        master
-            .and_then(|master| provider.open(key, master))
-            .and_then(|text| upstream(provider, api, &text, key.free_only))
-            .map_or(Route::Unreadable, Route::Ready)
+        ready(provider, api, key, master).map_or(Route::Unreadable, Route::Ready)
     }
 
     /// True if `given` is the Beaver key.
@@ -118,8 +137,60 @@ fn route(file: &ProviderFile, api: ApiKind, master: Option<&MasterKey>) -> Route
         .iter()
         .find(|p| Some(p.id.as_str()) == selected)
         .map_or(Route::NoProvider, |provider| {
-            Snapshot::route_of(provider, api, master)
+            if provider.rotate {
+                rotating(provider, api, master)
+            } else {
+                Snapshot::route_of(provider, api, master)
+            }
         })
+}
+
+impl Provider {
+    /// The keys that Beaver can use, in order: the enabled keys with the "free only" value of
+    /// the first key. The first key is the first one that is enabled, or that Beaver turned
+    /// off. So a key that Beaver turns off never moves a request between a free key and a paid
+    /// key.
+    pub(crate) fn usable_keys(&self) -> impl Iterator<Item = &SavedKey> {
+        let keys = self.keys.iter();
+        let mut decides = keys.filter(|k| k.enabled || k.off_reason.is_some());
+        let free_only = decides.next().map(|key| key.free_only);
+        let enabled = self.keys.iter().filter(|k| k.enabled);
+        enabled.filter(move |k| Some(k.free_only) == free_only)
+    }
+}
+
+/// The state of a provider with rotation: each usable key that the master key opens.
+fn rotating(provider: &Provider, api: ApiKind, master: Option<&MasterKey>) -> Route {
+    let mut usable = provider.usable_keys().peekable();
+    if usable.peek().is_none() {
+        return Route::NoKey;
+    }
+    let mut first: Option<Upstream> = None;
+    let mut keys = Vec::new();
+    for key in usable {
+        if let Some(upstream) = ready(provider, api, key, master) {
+            keys.push(Candidate {
+                id: key.id.clone(),
+                ciphertext: key.ciphertext.clone(),
+                auth: upstream.auth.1.clone(),
+            });
+            first.get_or_insert(upstream);
+        }
+    }
+    first.map_or(Route::Unreadable, |first| {
+        Route::Ready(Upstream { keys, ..first })
+    })
+}
+
+/// The upstream of one saved key. `None` if the master key does not open it.
+fn ready(
+    provider: &Provider,
+    api: ApiKind,
+    key: &SavedKey,
+    master: Option<&MasterKey>,
+) -> Option<Upstream> {
+    let text = provider.open(key, master?)?;
+    upstream(provider, api, &text, key.free_only)
 }
 
 fn upstream(provider: &Provider, api: ApiKind, key: &str, free_only: bool) -> Option<Upstream> {
@@ -140,6 +211,7 @@ fn upstream(provider: &Provider, api: ApiKind, key: &str, free_only: bool) -> Op
         local_port: local_port(&provider.base_url),
         free_only,
         list: None,
+        keys: Vec::new(),
     })
 }
 

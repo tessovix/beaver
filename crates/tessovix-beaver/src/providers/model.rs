@@ -74,6 +74,26 @@ impl Selected {
     }
 }
 
+/// Why Beaver turned a key off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OffCause {
+    /// The provider refused the key (401), and accepted a different key.
+    Unauthorized,
+    /// The provider said that it blocked the key (403).
+    Blocked,
+}
+
+/// Why and when Beaver turned a key off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OffReason {
+    /// The cause.
+    pub cause: OffCause,
+    /// The time (Unix milliseconds).
+    pub at_ms: u64,
+}
+
 /// A saved key. Its `Debug` output shows no part of the key.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +113,9 @@ pub struct SavedKey {
     /// With the Beaver key, Beaver accepts only a free model.
     #[serde(default)]
     pub free_only: bool,
+    /// `Some` if Beaver turned the key off, until the user changes the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_reason: Option<OffReason>,
 }
 
 impl fmt::Debug for SavedKey {
@@ -120,6 +143,9 @@ pub struct Provider {
     /// True if a coding agent can give a task and files to this provider.
     #[serde(default)]
     pub delegate: bool,
+    /// True if the proxy can use the next key after a limit or a key error.
+    #[serde(default)]
+    pub rotate: bool,
     /// The keys, in the order of the user.
     pub keys: Vec<SavedKey>,
 }

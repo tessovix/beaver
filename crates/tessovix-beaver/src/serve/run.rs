@@ -1,6 +1,7 @@
 //! Start of the proxy: files and listener.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use axum::Router;
@@ -56,6 +57,7 @@ pub fn prepare(profile: Option<PathBuf>, local: LocalSource, port: u16) -> anyho
         spawn_updates(Store::from_env(config, &dir), port);
     }
     let providers = watch_providers(store, RELOAD_EVERY);
+    let key_store = config.map(|config| Arc::new(Store::from_env(&config, &dir)));
     router(ServeConfig {
         anthropic_base,
         openai_base,
@@ -65,6 +67,7 @@ pub fn prepare(profile: Option<PathBuf>, local: LocalSource, port: u16) -> anyho
         local,
         providers,
         listen_port: port,
+        key_store,
     })
     .context("cannot start the HTTP client")
 }

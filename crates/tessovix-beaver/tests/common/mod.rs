@@ -176,6 +176,7 @@ impl Rig {
             local: watch::channel(Some(local)).1,
             providers: watcher.clone(),
             listen_port: address.port(),
+            key_store: Some(Arc::new(store_in(&home))),
         };
         let app = router(cfg).unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
