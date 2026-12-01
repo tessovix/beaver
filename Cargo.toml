@@ -28,6 +28,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 thiserror = "2.0.21"
 anyhow = "1.0.104"
 ruzstd = "0.9.1"
+# The signature header of the provider catalog.
+base64 = "0.23.1"
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks"] }
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 

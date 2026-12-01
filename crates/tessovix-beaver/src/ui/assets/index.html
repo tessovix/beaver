@@ -139,6 +139,19 @@
         <h3>Your providers</h3>
         <div id="providers" class="cards"></div>
 
+        <h3>Suggested free providers</h3>
+        <p class="hint">Beaver asks api.freellmapi.co for this list when you open this view, at
+          most one time each day. The button asks at most one time each minute. The request has no
+          key and none of your data.</p>
+        <p id="catalog-source" class="hint"></p>
+        <p class="hint">"Free only" works only if the model list of the provider shows prices.</p>
+        <p id="catalog-status" class="message" role="status"></p>
+        <p id="catalog-error" class="message flag" hidden></p>
+        <div class="actions">
+          <button type="button" id="catalog-refresh">Update suggestions</button>
+        </div>
+        <div id="suggestions" class="cards"></div>
+
         <h3>Add a provider</h3>
         <form id="add-provider" class="settings">
           <label>Preset
@@ -221,5 +234,6 @@
   <script src="/settings.js" defer></script>
   <script src="/providers.js" defer></script>
   <script src="/models.js" defer></script>
+  <script src="/catalog.js" defer></script>
 </body>
 </html>

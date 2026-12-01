@@ -27,6 +27,10 @@ Beaver sends no usage data to Tessovix or to another party. The proxy sends your
 provider that you use, with your own key. You can save that key in Beaver
 ([Saved keys](#saved-keys)).
 
+Beaver also asks `api.freellmapi.co` for a list of free models when you open the Providers view,
+at most one time each day. The request has no key and none of your data
+([Suggested free providers](#suggested-free-providers)).
+
 ## Proxy
 
 `beaver serve` listens on `127.0.0.1:4000` by default. [Ports](#ports) shows how to change the
@@ -161,6 +165,50 @@ spend limit at the provider if it has one.
 
 **NOTE:** Some agents send a tool of the provider, such as a web search, or compress the body.
 Turn that feature off for a **Free only** key.
+
+### Suggested free providers
+
+The Providers view suggests providers that have free models. The model data comes from the free
+tier of the public monthly catalog of
+[freellmapi](https://github.com/tashfeenahmed/freellmapi) (MIT license). This tier is about 30 days
+late.
+
+1. Open the **Providers** view, and read the label and the source of a suggestion.
+2. Select **Use this provider**. Beaver fills the **Add a provider** form, and saves nothing.
+3. For Cloudflare, replace `ACCOUNT_ID` in the base address with your account id.
+4. Select **Add provider**, then add your key.
+
+```mermaid
+flowchart LR
+    P["Providers view"] -->|"no key"| C["api.freellmapi.co"]
+    C -->|"signed catalog"| V["Signature check"]
+    V --> F["catalog.json"] --> P
+```
+
+These rules apply to the catalog:
+
+- Only the web page asks for the catalog. The proxy never asks.
+- The page asks at most one time each day when you open the view. **Update suggestions** asks at
+  most one time each minute.
+- The request is `GET https://api.freellmapi.co/v1/latest` with the user agent `beaver`. The
+  service sees your network address.
+- Beaver checks the Ed25519 signature with a key that is in the program. It refuses a version
+  that is older than the saved version.
+- It reads 4 MiB and 5000 models at the most, and waits 30 seconds. It does not follow a
+  redirect.
+- A failed update keeps the last good catalog. `catalog.json` in the data directory
+  ([Saved hours](#saved-hours)) holds it. On Linux, only your user can read this file.
+- The page shows only the providers that Beaver knows, and only their text chat models.
+- The training label and the retention text come from a table in Beaver, not from the catalog.
+  A **Yes** or **No** label has an official source and the date of the check.
+- The label **Unknown** means: treat the provider as one that trains on your data. A saved
+  provider with a known base address also shows its label.
+
+**WARNING:** A provider can change its terms and its limits at any time. Read its terms before you
+send data.
+
+**NOTE:** [Free only](#free-only) works only if the model list of the provider shows prices or a
+free access tier.
 
 ### Key storage
 
@@ -496,7 +544,7 @@ port) and `--no-open`.
 |---|---|
 | Overview | Cost by token type, models, sessions, tools with errors, and activity by weekday and hour, from the Claude Code logs and the saved hours |
 | Agents | The state of each agent, with Connect and Remove buttons |
-| Providers | Your providers and [saved keys](#saved-keys), the selected providers, and the Beaver key |
+| Providers | Your providers and [saved keys](#saved-keys), the selected providers, the Beaver key, and [suggested free providers](#suggested-free-providers) |
 | Settings | Both ports, local model, start at login, and the state of the proxy |
 
 - Connect and Remove first show the file, the key, the old value, the new value, and the backup.

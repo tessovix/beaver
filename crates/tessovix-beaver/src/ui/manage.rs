@@ -1,5 +1,5 @@
-//! The routes that read or change the setup or the providers. Each one needs the token of this
-//! run.
+//! The routes that read or change the setup, the providers, or the provider catalog. Each one
+//! needs the token of this run.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,8 +15,9 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::guard::single;
 use super::token::Token;
-use super::{agents, config, models, providers};
+use super::{agents, catalog, config, models, providers};
 use crate::autostart::{LoginStart, SystemLogin};
+use crate::catalog::Source as CatalogSource;
 use crate::container::Place;
 use crate::paths::data_dir;
 use crate::ports::{Override, local_url};
@@ -47,6 +48,8 @@ pub struct Machine {
     pub place: Place,
     /// The saved providers. `None` if the data directory is not known.
     pub providers: Option<Store>,
+    /// Where the provider catalog comes from.
+    pub catalog: CatalogSource,
 }
 
 impl Machine {
@@ -59,6 +62,7 @@ impl Machine {
             .map(|(config, data)| Store::from_env(config, &data));
         Self {
             providers,
+            catalog: CatalogSource::pinned(),
             settings_path,
             windows: cfg!(windows),
             env: Box::new(|name| std::env::var(name).ok().filter(|v| !v.is_empty())),
@@ -217,6 +221,8 @@ pub(super) fn routes(state: Shared) -> Router {
         )
         .route("/api/providers/beaver-key", post(providers::beaver_key))
         .route("/api/providers/models", post(models::update))
+        .route("/api/catalog", get(catalog::show))
+        .route("/api/catalog/refresh", post(catalog::refresh))
         .route_layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state),

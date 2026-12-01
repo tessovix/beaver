@@ -23,6 +23,7 @@ path = "src/bin/beaverw.rs"
 anyhow = { workspace = true }
 aws-lc-rs = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }
 reqwest = { workspace = true }
