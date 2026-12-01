@@ -151,7 +151,18 @@ fn the_root_is_not_a_file_system_root_the_home_or_its_parent() {
 fn the_root_is_not_a_drive_root_the_home_or_its_parent() {
     root_cases(
         r"C:\Users\someone",
-        &[r"C:\", r"C:\Users", r"C:\Users\someone", "relative", r"\Users", ""],
-        &[r"C:\Users\someone\project", r"D:\project", r"C:\Users\other"],
+        &[
+            r"C:\",
+            r"C:\Users",
+            r"C:\Users\someone",
+            "relative",
+            r"\Users",
+            "",
+        ],
+        &[
+            r"C:\Users\someone\project",
+            r"D:\project",
+            r"C:\Users\other",
+        ],
     );
 }
