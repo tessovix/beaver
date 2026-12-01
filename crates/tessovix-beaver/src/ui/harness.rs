@@ -98,12 +98,13 @@ impl Rig {
 
     pub(super) async fn with(options: Options) -> Self {
         let home = TempDir::new();
+        // The page takes its port first, so that the proxy cannot get the same port.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
         let proxy_port = match options.proxy_port.or(options.own_port) {
             Some(port) => port,
             None => free_port().await,
         };
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
         let path = settings_path(&home.0.join("config/beaver"));
         let settings = Settings {
             port: proxy_port,
