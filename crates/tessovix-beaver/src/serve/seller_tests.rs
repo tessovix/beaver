@@ -29,6 +29,7 @@ fn cost(anthropic_base: &str, openai_base: &str, anthropic: bool) -> Option<f64>
         local: watch::channel(None).1,
         providers: watch::channel(Default::default()).1,
         listen_port: 0,
+        key_store: None,
     })
     .expect("the HTTP client starts");
     let mut headers = HeaderMap::new();

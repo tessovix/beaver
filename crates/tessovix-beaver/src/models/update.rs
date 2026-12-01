@@ -25,7 +25,7 @@ pub enum PlanError {
 }
 
 fn target(provider: &Provider, store: &Store) -> Result<Target, PlanError> {
-    if !provider.keys.iter().any(|key| key.enabled) {
+    if provider.usable_keys().next().is_none() {
         return Err(PlanError::NoKey);
     }
     let master = store.master()?;

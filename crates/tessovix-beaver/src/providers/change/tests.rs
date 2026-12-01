@@ -2,8 +2,8 @@
 
 use serde_json::json;
 
-use super::{Change, apply};
-use crate::providers::{ApiKind, MasterKey, ProviderError, ProviderFile};
+use super::{Change, apply, turn_off};
+use crate::providers::{ApiKind, MasterKey, OffCause, OffReason, ProviderError, ProviderFile};
 
 const KEY: &str = "sk-test-0123456789abcdef";
 
@@ -207,4 +207,58 @@ fn a_file_with_no_free_only_field_stays_valid() {
     assert!(key.remove("free_only").is_some());
     let old = ProviderFile::parse(value.to_string().as_bytes()).unwrap();
     assert_eq!(old, file);
+}
+
+#[test]
+fn rotation_is_off_until_the_user_turns_it_on_and_a_new_address_ends_it() {
+    let (mut file, id) = one();
+    assert!(!file.providers[0].rotate);
+    let set = |on: bool| json!({"action": "set_rotate", "id": id, "rotate": on});
+    change(&mut file, set(true)).unwrap();
+    assert!(file.providers[0].rotate);
+    let update = |url: &str| {
+        json!({"action": "update_provider", "id": id, "name": "Example", "base_url": url,
+            "messages_auth": "bearer"})
+    };
+    change(&mut file, update("https://api.example.com")).unwrap();
+    assert!(file.providers[0].rotate);
+    change(&mut file, update("https://other.example.com")).unwrap();
+    assert!(!file.providers[0].rotate);
+    // The end of rotation works with no master key. The start does not.
+    let parse = |value| serde_json::from_value::<Change>(value).unwrap();
+    assert!(parse(set(false)).is_removal() && !parse(set(true)).is_removal());
+}
+
+#[test]
+fn only_the_same_ciphertext_turns_off_and_each_update_clears_the_reason() {
+    let (mut file, id) = one();
+    add_key(&mut file, &id, KEY).unwrap();
+    let key = file.providers[0].keys[0].clone();
+    let reason = OffReason {
+        cause: OffCause::Blocked,
+        at_ms: 7,
+    };
+    for (provider, key_id, ciphertext) in [
+        ("other", key.id.as_str(), key.ciphertext.as_str()),
+        (&id, "other", &key.ciphertext),
+        (&id, &key.id, "00"),
+    ] {
+        assert!(!turn_off(&mut file, provider, key_id, ciphertext, reason));
+    }
+    assert_eq!(file.providers[0].keys[0], key);
+    assert!(!serde_json::to_string(&file).unwrap().contains("off_reason"));
+    assert!(turn_off(&mut file, &id, &key.id, &key.ciphertext, reason));
+    let off = &file.providers[0].keys[0];
+    assert!(!off.enabled);
+    assert_eq!(off.off_reason, Some(reason));
+    let text = serde_json::to_string(&file).unwrap();
+    assert!(
+        text.contains(r#""off_reason":{"cause":"blocked","at_ms":7}"#),
+        "{text}"
+    );
+    assert_eq!(ProviderFile::parse(text.as_bytes()).unwrap(), file);
+    let update = json!({"action": "update_key", "provider": id, "key_id": key.id,
+        "name": "main", "enabled": false});
+    change(&mut file, update).unwrap();
+    assert_eq!(file.providers[0].keys[0].off_reason, None);
 }

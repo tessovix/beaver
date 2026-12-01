@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use super::{Model, ModelList, REFRESH_MS, STALE_MS};
+use serde_json::json;
+
+use super::{Model, ModelList, PlanError, REFRESH_MS, STALE_MS, plan};
+use crate::providers::{Change, OffCause, OffReason, Store};
 use crate::usage::Usage;
 
 const BASE: &str = "https://a.example";
@@ -110,4 +113,34 @@ fn only_a_free_model_of_the_list_is_free() {
     let free = list(Some(NOW), free());
     assert!(free.is_free("m") && !free.is_free("M") && !free.is_free("other"));
     assert!(!list(Some(NOW), Model::default()).is_free("m"));
+}
+
+#[test]
+fn a_free_key_that_beaver_turned_off_gives_no_list_request_for_a_paid_key() {
+    let home = std::env::temp_dir().join(format!("beaver-plan-{}", uuid::Uuid::new_v4()));
+    let store = Store::new(&home.join("config"), &home.join("data"), None);
+    let change = |value| {
+        let change: Change = serde_json::from_value(value).unwrap();
+        store.change(change).unwrap();
+    };
+    let provider = || store.read().unwrap().unwrap().providers[0].clone();
+    change(json!({"action": "add_provider", "name": "p", "base_url": "https://a.example"}));
+    let id = provider().id;
+    for key in ["sk-invented-free", "sk-invented-paid"] {
+        change(json!({"action": "add_key", "provider": id, "name": "k", "key": key}));
+    }
+    let free = provider().keys[0].clone();
+    change(
+        json!({"action": "update_key", "provider": id, "key_id": free.id, "name": "k",
+        "enabled": true, "free_only": true}),
+    );
+    assert!(plan(&store, &id).unwrap().upstream.free_only);
+    let reason = OffReason {
+        cause: OffCause::Blocked,
+        at_ms: 1,
+    };
+    let off = store.turn_off(&id, &free.id, &free.ciphertext, reason);
+    assert!(off.unwrap());
+    assert!(matches!(plan(&store, &id), Err(PlanError::NoKey)));
+    std::fs::remove_dir_all(&home).unwrap();
 }

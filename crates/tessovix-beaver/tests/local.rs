@@ -78,6 +78,7 @@ async fn rig(local_url: String) -> Rig {
         local: receiver,
         providers: watch::channel(Default::default()).1,
         listen_port: 0,
+        key_store: None,
     };
     Rig {
         proxy: spawn(router(cfg).unwrap()).await,

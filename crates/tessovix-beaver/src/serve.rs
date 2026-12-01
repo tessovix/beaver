@@ -1,6 +1,7 @@
 //! Proxy: forwards agent requests unchanged and records one profile row each. A request that
 //! names the local model goes to the engine of the user. A request with the Beaver key goes to a
-//! saved provider with its saved key. A Claude subscription sign-in is refused.
+//! saved provider with its saved key. With rotation, such a request can move to the next key.
+//! A Claude subscription sign-in is refused.
 
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -16,8 +17,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::price::Prices;
 use crate::profile::{Api, Row, extract};
-use crate::providers::Snapshot;
-use crate::usage::UsageTap;
+use crate::providers::{Snapshot, Store};
 
 mod access;
 mod credential;
@@ -28,20 +28,23 @@ mod host;
 mod keys;
 mod local;
 mod reload;
+mod rotate;
 mod run;
 #[cfg(test)]
 mod seller_tests;
+mod send;
 mod state;
 
 pub use health::healthy;
 pub use keys::watch_providers;
 pub use local::{LocalBackend, LocalBackendError};
 pub use reload::LocalSource;
+pub(crate) use rotate::{Pause, read_pauses};
 pub use run::{prepare, run, run_on};
 pub(crate) use state::builder as client_builder;
 
 use access::Caller;
-use guard::{Guard, Tapped};
+use guard::Guard;
 use state::{AppState, state};
 
 const ANTHROPIC_DEFAULT: &str = "https://api.anthropic.com";
@@ -79,6 +82,9 @@ pub struct ServeConfig {
     pub providers: watch::Receiver<Arc<Snapshot>>,
     /// The port of the proxy. A saved provider at this port of this machine gets nothing.
     pub listen_port: u16,
+    /// Where key rotation saves a key that it turns off, and its pauses. `None`: they stay in
+    /// memory.
+    pub key_store: Option<Arc<Store>>,
 }
 
 impl ServeConfig {
@@ -217,7 +223,12 @@ async fn forward(
     } else {
         None
     };
-    let mut guard = features.map(|(api, f)| {
+    // If each key is paused, nothing goes out.
+    let first = match send::first_key(&st.keeper, saved, now_ms()) {
+        Ok(first) => first,
+        Err(seconds) => return send::paused(seconds),
+    };
+    let guard = features.map(|(api, f)| {
         let mut guard = Guard::new(&st, api, &f, &headers, session_hdr, started);
         if let Some(upstream) = saved {
             guard.use_saved(upstream);
@@ -241,61 +252,15 @@ async fn forward(
             access::provider_headers(&headers),
         ),
     };
-    let req = st
-        .client(saved)
-        .request(method, &url)
-        .body(body)
-        .headers(sent)
-        .header(header::ACCEPT_ENCODING, "identity");
-
-    let up = match req.send().await {
-        Ok(up) => up,
-        Err(e) => {
-            // No fallback: a request for the local model must not go to the provider.
-            let reason = if is_local {
-                "local engine unreachable"
-            } else {
-                "upstream unreachable"
-            };
-            tracing::warn!(error = %e, "{reason}");
-            if let Some(g) = &mut guard {
-                g.row.status = StatusCode::BAD_GATEWAY.as_u16();
-                g.row.error = Some("upstream_unreachable".to_owned());
-                g.finished = true;
-            }
-            return error_response(StatusCode::BAD_GATEWAY, reason, "bad_gateway");
-        }
+    let call = send::Call {
+        method,
+        url,
+        headers: sent,
+        body,
+        saved,
+        first,
+        local: is_local,
+        started,
     };
-    if saved.is_some() && up.status().is_redirection() {
-        return guard::refuse_redirect(guard);
-    }
-    if let Some(g) = &mut guard {
-        g.row.status = up.status().as_u16();
-    }
-    let sse = up
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("text/event-stream"));
-    if let Some(g) = &mut guard {
-        g.tap = Some(UsageTap::new(sse));
-    }
-
-    let mut resp = Response::builder().status(up.status());
-    for (name, value) in up.headers() {
-        if !DROP_HEADERS.contains(&name.as_str()) {
-            resp = resp.header(name, value);
-        }
-    }
-    let stream = Tapped {
-        inner: Box::pin(up.bytes_stream()),
-        guard,
-    };
-    resp.body(Body::from_stream(stream)).unwrap_or_else(|_| {
-        error_response(
-            StatusCode::BAD_GATEWAY,
-            "bad upstream response",
-            "bad_gateway",
-        )
-    })
+    send::send(&st, call, guard).await
 }

@@ -53,6 +53,7 @@ async fn rig(container: bool) -> Rig {
         local: watch::channel(None).1,
         providers: watch::channel(Default::default()).1,
         listen_port: 0,
+        key_store: None,
     })
     .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

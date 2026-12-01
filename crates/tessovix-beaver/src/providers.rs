@@ -16,9 +16,11 @@ mod store;
 pub use address::base_url;
 pub use change::Change;
 pub use crypto::MasterKey;
-pub use model::{ApiKind, MessagesAuth, Provider, ProviderFile, SavedKey, Selected};
+pub use model::{
+    ApiKind, MessagesAuth, OffCause, OffReason, Provider, ProviderFile, SavedKey, Selected,
+};
 pub use presets::{PRESETS, Preset};
-pub use snapshot::{Route, Snapshot, Upstream};
+pub use snapshot::{Candidate, Route, Snapshot, Upstream};
 pub use store::{MASTER_KEY_VAR, Store, check_master};
 
 /// Why a provider operation is not possible. No message holds a key or file content.

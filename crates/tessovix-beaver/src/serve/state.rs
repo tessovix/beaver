@@ -7,6 +7,7 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder};
 
 use super::ServeConfig;
+use super::rotate::Keeper;
 use crate::price::Seller;
 use crate::providers::Upstream;
 
@@ -21,6 +22,8 @@ pub(super) struct Inner {
     pub(super) anthropic_seller: Option<&'static Seller>,
     /// The seller at `openai_base`.
     pub(super) openai_seller: Option<&'static Seller>,
+    /// The pauses of the keys of a provider with rotation.
+    pub(super) keeper: Arc<Keeper>,
 }
 
 pub(super) type AppState = Arc<Inner>;
@@ -49,6 +52,7 @@ pub(super) fn state(cfg: ServeConfig) -> Result<AppState, reqwest::Error> {
         direct: builder().no_proxy().build()?,
         anthropic_seller: Seller::from_base_url(&cfg.anthropic_base),
         openai_seller: Seller::from_base_url(&cfg.openai_base),
+        keeper: Keeper::new(cfg.key_store.clone()),
         cfg,
     }))
 }

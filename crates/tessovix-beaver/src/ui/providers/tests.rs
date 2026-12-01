@@ -261,3 +261,43 @@ async fn the_delegation_switch_needs_the_token_and_the_origin() {
     let view = change(&rig, on).await;
     assert_eq!(view["providers"][0]["delegate"], true);
 }
+
+#[tokio::test]
+async fn the_page_shows_rotation_a_pause_and_a_key_that_beaver_turned_off() {
+    let rig = Rig::start().await;
+    let view = saved(&rig).await;
+    let id = view["providers"][0]["id"].clone();
+    assert_eq!(view["providers"][0]["rotate"], false);
+    let set = json!({"action": "set_rotate", "id": id, "rotate": true});
+    let view = change(&rig, set).await;
+    let provider = &view["providers"][0];
+    assert_eq!(provider["rotate"], true);
+    let key = &provider["keys"][0];
+    assert_eq!(
+        (&key["paused"], &key["off_reason"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let state = rig.home.0.join("data/beaver/key-state.json");
+    let key_id = key["id"].as_str().unwrap();
+    let paused = |view: Value| view["providers"][0]["keys"][0]["paused"].clone();
+    for (until_ms, shown) in [(4_000_000_000_000u64, true), (1, false)] {
+        let pause = json!({"until_ms": until_ms, "status": 429});
+        std::fs::write(&state, json!({ key_id: pause.clone() }).to_string()).unwrap();
+        let got = paused(ok(rig.get("/api/providers").await).await);
+        assert_eq!(got, if shown { pause } else { Value::Null });
+    }
+    std::fs::write(&state, "{").unwrap();
+    assert_eq!(
+        paused(ok(rig.get("/api/providers").await).await),
+        Value::Null
+    );
+
+    let reason = json!({"cause": "blocked", "at_ms": 5});
+    let text = std::fs::read_to_string(providers_file(&rig)).unwrap();
+    let mut file: Value = serde_json::from_str(&text).unwrap();
+    file["providers"][0]["keys"][0]["off_reason"] = reason.clone();
+    std::fs::write(providers_file(&rig), file.to_string()).unwrap();
+    let view = ok(rig.get("/api/providers").await).await;
+    assert_eq!(view["providers"][0]["keys"][0]["off_reason"], reason);
+}

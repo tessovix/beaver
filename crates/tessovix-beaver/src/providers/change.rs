@@ -5,7 +5,9 @@ use uuid::Uuid;
 
 use super::crypto::{self, BEAVER_PREFIX, MasterKey};
 use super::model::{MAX_KEY_CHARS, MAX_KEYS, MAX_PROVIDERS, checked_name, last4};
-use super::{ApiKind, MessagesAuth, Provider, ProviderError, ProviderFile, SavedKey, base_url};
+use super::{
+    ApiKind, MessagesAuth, OffReason, Provider, ProviderError, ProviderFile, SavedKey, base_url,
+};
 
 #[cfg(test)]
 mod tests;
@@ -28,7 +30,7 @@ pub enum Change {
         messages_auth: MessagesAuth,
     },
     /// New values of a provider. A new base address removes its keys, and turns delegation
-    /// off.
+    /// and rotation off.
     UpdateProvider {
         /// Provider id.
         id: String,
@@ -46,6 +48,13 @@ pub enum Change {
         /// True if a coding agent can give tasks to the provider.
         delegate: bool,
     },
+    /// Turns the rotation of the keys of a provider on or off.
+    SetRotate {
+        /// Provider id.
+        id: String,
+        /// True if the proxy can use the next key after a limit or a key error.
+        rotate: bool,
+    },
     /// Removes a provider and its keys.
     RemoveProvider {
         /// Provider id.
@@ -60,7 +69,8 @@ pub enum Change {
         /// The key.
         key: String,
     },
-    /// Names, enables, or disables a key, and sets "free only".
+    /// Names, enables, or disables a key, and sets "free only". It clears the reason of a
+    /// key that Beaver turned off.
     UpdateKey {
         /// Provider id.
         provider: String,
@@ -102,6 +112,7 @@ impl Change {
                     delegate: false,
                     ..
                 }
+                | Self::SetRotate { rotate: false, .. }
         )
     }
 
@@ -140,6 +151,27 @@ fn key_index(provider: &Provider, id: &str) -> Result<usize, ProviderError> {
     found.ok_or(ProviderError::NotFound)
 }
 
+/// Turns off a key that the proxy cannot use. False, and no change, if the key is gone or its
+/// ciphertext is not `ciphertext`.
+pub(super) fn turn_off(
+    file: &mut ProviderFile,
+    provider: &str,
+    key_id: &str,
+    ciphertext: &str,
+    reason: OffReason,
+) -> bool {
+    let keys = file.providers.iter_mut().filter(|p| p.id == provider);
+    let found = keys
+        .flat_map(|p| p.keys.iter_mut())
+        .find(|key| key.id == key_id && key.ciphertext == ciphertext);
+    found
+        .map(|key| {
+            key.enabled = false;
+            key.off_reason = Some(reason);
+        })
+        .is_some()
+}
+
 /// Makes `change` in `file`. A new key needs `master`. On an error, `file` does not change.
 pub(super) fn apply(
     file: &mut ProviderFile,
@@ -161,6 +193,7 @@ pub(super) fn apply(
                 base_url: base_url(&url)?,
                 messages_auth,
                 delegate: false,
+                rotate: false,
                 keys: Vec::new(),
             };
             file.providers.push(provider);
@@ -177,12 +210,14 @@ pub(super) fn apply(
             if provider.base_url != url {
                 provider.keys.clear();
                 provider.delegate = false;
+                provider.rotate = false;
                 provider.base_url = url;
             }
             provider.name = name;
             provider.messages_auth = messages_auth;
         }
         Change::SetDelegate { id, delegate } => find(file, &id)?.delegate = delegate,
+        Change::SetRotate { id, rotate } => find(file, &id)?.rotate = rotate,
         Change::RemoveProvider { id } => {
             find(file, &id)?;
             file.providers.retain(|p| p.id != id);
@@ -214,6 +249,7 @@ pub(super) fn apply(
                 ciphertext,
                 enabled: true,
                 free_only: false,
+                off_reason: None,
             });
         }
         Change::UpdateKey {
@@ -230,6 +266,7 @@ pub(super) fn apply(
             key.name = name;
             key.enabled = enabled;
             key.free_only = free_only.unwrap_or(key.free_only);
+            key.off_reason = None;
         }
         Change::RemoveKey { provider, key_id } => {
             let provider = find(file, &provider)?;

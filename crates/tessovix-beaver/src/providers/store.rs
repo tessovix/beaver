@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use super::change::{self, Change};
 use super::crypto::{self, MasterKey};
-use super::{ProviderError, ProviderFile};
+use super::{OffReason, ProviderError, ProviderFile};
 use crate::settings::replace_file;
 
 #[cfg(test)]
@@ -19,6 +19,8 @@ pub const MASTER_KEY_VAR: &str = "BEAVER_MASTER_KEY";
 const FILE_NAME: &str = "providers.json";
 const KEY_FILE_NAME: &str = "master.key";
 const MODELS_FILE_NAME: &str = "models.json";
+const KEY_STATE_FILE_NAME: &str = "key-state.json";
+const LOCK_FILE_NAME: &str = "providers.lock";
 const MAX_FILE_BYTES: usize = 256 * 1024;
 const MASTER_BYTES: u64 = 32;
 
@@ -74,6 +76,11 @@ impl Store {
         self.models.clone()
     }
 
+    /// The location of the pauses of the keys.
+    pub(crate) fn key_state_path(&self) -> PathBuf {
+        self.models.with_file_name(KEY_STATE_FILE_NAME)
+    }
+
     /// Reads and checks the provider file. `None` if there is no file.
     pub fn read(&self) -> Result<Option<ProviderFile>, ProviderError> {
         let bytes = match read_limited(&self.file, MAX_FILE_BYTES as u64) {
@@ -105,6 +112,7 @@ impl Store {
 
     /// Makes one change and writes the file. With a master key problem, only a removal works.
     pub fn change(&self, change: Change) -> Result<(), ProviderError> {
+        let _lock = self.lock()?;
         let mut file = self.read()?.unwrap_or_default();
         if !change.is_removal() {
             self.check(&file)?;
@@ -123,12 +131,61 @@ impl Store {
 
     /// Makes a new Beaver key, which replaces the old one. Saves only its hash.
     pub fn new_beaver_key(&self) -> Result<String, ProviderError> {
+        let _lock = self.lock()?;
         let mut file = self.read()?.unwrap_or_default();
         self.check(&file)?;
         let (key, hash) = crypto::new_beaver_key()?;
         file.beaver_key_sha256 = Some(hash);
         self.write(&file)?;
         Ok(key)
+    }
+
+    /// Turns off a key and saves the reason. False if the key is gone or has a different
+    /// ciphertext: then the file does not change. It needs no master key.
+    pub(crate) fn turn_off(
+        &self,
+        provider: &str,
+        key_id: &str,
+        ciphertext: &str,
+        reason: OffReason,
+    ) -> Result<bool, ProviderError> {
+        let _lock = self.lock()?;
+        let Some(mut file) = self.read()? else {
+            return Ok(false);
+        };
+        let found = change::turn_off(&mut file, provider, key_id, ciphertext, reason);
+        if found {
+            self.write(&file)?;
+        }
+        Ok(found)
+    }
+
+    /// Waits for the lock of the provider file, so that only one process or thread changes it.
+    /// The lock ends when the returned file closes.
+    fn lock(&self) -> Result<File, ProviderError> {
+        self.config_dir()?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let path = self.file.with_file_name(LOCK_FILE_NAME);
+        let file = options.open(path).map_err(ProviderError::Write)?;
+        file.lock().map_err(ProviderError::Write)?;
+        Ok(file)
+    }
+
+    /// Makes the config directory, which only the user can open.
+    fn config_dir(&self) -> Result<(), ProviderError> {
+        if let Some(dir) = self.file.parent() {
+            private_dir_builder()
+                .create(dir)
+                .map_err(ProviderError::Write)?;
+            restrict(dir);
+        }
+        Ok(())
     }
 
     fn check(&self, file: &ProviderFile) -> Result<(), ProviderError> {
@@ -170,12 +227,7 @@ impl Store {
         if text.len() > MAX_FILE_BYTES {
             return Err(ProviderError::TooLarge);
         }
-        if let Some(dir) = self.file.parent() {
-            private_dir_builder()
-                .create(dir)
-                .map_err(ProviderError::Write)?;
-            restrict(dir);
-        }
+        self.config_dir()?;
         replace_file(&self.file, text.as_bytes()).map_err(ProviderError::Write)
     }
 }

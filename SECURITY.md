@@ -23,6 +23,11 @@ The [README](README.md#saved-keys) gives the full rules.
 | A redirect of a provider | The proxy and the model list request do not follow it |
 | A paid model on a **Free only** key | The proxy refuses each request that it cannot show to be free |
 | A large or false model list | Limits on size, count, and time. An unreadable price is not free |
+| Key rotation that you did not turn on | The switch is off for each provider. A new base address turns it off |
+| A move from a free key to a paid key after Beaver turns a key off | The proxy, delegation, and the model list use only keys with the **Free only** value of the first key. A key that Beaver turned off still counts as the first key |
+| A wrong header setting that turns off all keys | A 401 turns a key off only if a later key of the same request succeeds |
+| Two changes of the provider file at the same time | An exclusive lock on `providers.lock` |
+| A key or a body in the log or in the rotation state | `key-state.json` has only key ids, times, and statuses. The log has no key and no body |
 
 Beaver does **not** protect against these:
 
@@ -30,6 +35,9 @@ Beaver does **not** protect against these:
 - Another user of the same machine who sees the page token. That user can change your providers,
   make a new Beaver key, and use your saved keys.
 - A person who has your Beaver key and can reach the proxy.
+- With key rotation, a provider that sends false errors. It can make the proxy pause your keys,
+  turn them off, or send one request with each of them.
+- A provider that forbids key rotation. It can block your keys and your accounts.
 - A provider that you select. It gets your key and your requests. Its model list says which
   models are free, and it decides what it charges. A `GET` request always goes to it, except the
   model list route.

@@ -5,9 +5,13 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::Store;
-use crate::providers::{Change, ProviderError};
+use crate::providers::{Change, OffCause, OffReason, ProviderError};
 
 const KEY: &str = "sk-test-0123456789abcdef";
+const REASON: OffReason = OffReason {
+    cause: OffCause::Unauthorized,
+    at_ms: 5,
+};
 
 struct Home(PathBuf);
 
@@ -102,7 +106,9 @@ fn only_the_user_can_read_the_files() {
     assert_eq!(mode(home.file()), 0o600);
     assert_eq!(mode(home.0.join("data")), 0o700);
     assert_eq!(mode(home.master()), 0o600);
-    assert_eq!(std::fs::read_dir(home.0.join("config")).unwrap().count(), 1);
+    assert_eq!(mode(home.0.join("config/providers.lock")), 0o600);
+    // The two files, and no temporary file.
+    assert_eq!(std::fs::read_dir(home.0.join("config")).unwrap().count(), 2);
 }
 
 #[test]
@@ -223,4 +229,44 @@ fn a_change_that_makes_the_file_too_large_writes_nothing() {
     assert!(matches!(result, Err(ProviderError::TooLarge)));
     assert!(home.text().len() <= 256 * 1024);
     assert!(store.read().is_ok());
+}
+
+#[test]
+fn changes_at_the_same_time_do_not_lose_a_write() {
+    let home = Home::new();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..5 {
+                    home.store().change(add_provider()).unwrap();
+                }
+            });
+        }
+        scope.spawn(|| home.store().new_beaver_key().unwrap());
+    });
+    let file = home.store().read().unwrap().unwrap();
+    assert_eq!(file.providers.len(), 20);
+    assert!(file.beaver_key_sha256.is_some());
+}
+
+#[test]
+fn the_proxy_turns_a_key_off_only_while_it_is_the_same() {
+    let home = Home::new();
+    let store = home.store();
+    assert!(!store.turn_off("p", "k", "00", REASON).unwrap());
+    assert!(!home.file().exists());
+    let id = saved(&store);
+    let key = store.read().unwrap().unwrap().providers[0].keys[0].clone();
+    let before = home.text();
+    assert!(!store.turn_off(&id, &key.id, "00", REASON).unwrap());
+    assert_eq!(home.text(), before);
+    // A wrong master key does not stop it.
+    std::fs::remove_file(home.master()).unwrap();
+    assert!(
+        store
+            .turn_off(&id, &key.id, &key.ciphertext, REASON)
+            .unwrap()
+    );
+    let off = store.read().unwrap().unwrap().providers[0].keys[0].clone();
+    assert_eq!((off.enabled, off.off_reason), (false, Some(REASON)));
 }

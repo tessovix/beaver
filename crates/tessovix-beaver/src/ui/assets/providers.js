@@ -110,6 +110,7 @@ function keyRow(provider, key) {
     }),
   );
   row.append(nameLabel, element("p", `${parts.join(", ")}.`, key.readable ? "hint" : "flag"));
+  row.append(...keyStateNotes(key));
   row.append(freeOnlySwitch(key.free_only, what,
     (free_only) => update(key.enabled, "Saved.", { free_only })));
   row.append(actions);
@@ -161,7 +162,7 @@ function providerCard(provider) {
   ]);
   const keys = provider.keys.map((key) => keyRow(provider, key));
   if (keys.length === 0) keys.push(element("p", "No key is saved.", "hint"));
-  else keys.push(element("p", "Beaver uses the first key that is on.", "hint"));
+  else keys.push(element("p", keyOrderText(provider), "hint"));
   const actions = element("div", undefined, "actions");
   actions.append(
     button("Remove provider", `Remove provider ${provider.name}`, () => {
@@ -173,7 +174,7 @@ function providerCard(provider) {
   card.append(element("h3", provider.name));
   if (provider.training) card.append(trainingNote(provider.training));
   card.append(list, ...keys, modelSection(provider));
-  card.append(delegateSwitch(provider));
+  card.append(delegateSwitch(provider), rotationSwitch(provider));
   card.append(addKeyForm(provider), editForm(provider), actions);
   return card;
 }

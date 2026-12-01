@@ -1,6 +1,8 @@
 //! `/api/providers`: the saved providers, their keys, and the Beaver key. Each route needs the
 //! token of this run. No reply holds a saved key.
 
+use std::collections::BTreeMap;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json, State};
 use axum::http::StatusCode;
@@ -11,9 +13,10 @@ use super::models::{ListView, list_view, now_ms};
 use crate::catalog::{Training, by_base_url};
 use crate::models::Cache;
 use crate::providers::{
-    Change, MasterKey, MessagesAuth, PRESETS, Preset, Provider, ProviderError, ProviderFile,
-    Selected, Store, check_master,
+    Change, MasterKey, MessagesAuth, OffReason, PRESETS, Preset, Provider, ProviderError,
+    ProviderFile, Selected, Store, check_master,
 };
+use crate::serve::{Pause, read_pauses};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +30,10 @@ struct KeyView {
     free_only: bool,
     /// False if the master key does not open this key.
     readable: bool,
+    /// Why Beaver turned the key off.
+    off_reason: Option<OffReason>,
+    /// The pause of the key that did not end.
+    paused: Option<Pause>,
 }
 
 #[derive(Serialize)]
@@ -36,6 +43,7 @@ struct ProviderView {
     base_url: String,
     messages_auth: MessagesAuth,
     delegate: bool,
+    rotate: bool,
     /// The training label, if the address is in the table of suggested providers.
     training: Option<Training>,
     keys: Vec<KeyView>,
@@ -94,7 +102,13 @@ fn failure(error: ProviderError) -> Failure {
     Failure::new(status, error.to_string())
 }
 
-fn provider_view(provider: &Provider, master: Option<&MasterKey>, lists: &Cache) -> ProviderView {
+fn provider_view(
+    provider: &Provider,
+    master: Option<&MasterKey>,
+    lists: &Cache,
+    pauses: &BTreeMap<String, Pause>,
+    now_ms: u64,
+) -> ProviderView {
     let keys = provider
         .keys
         .iter()
@@ -105,6 +119,8 @@ fn provider_view(provider: &Provider, master: Option<&MasterKey>, lists: &Cache)
             enabled: key.enabled,
             free_only: key.free_only,
             readable: master.is_some_and(|master| provider.readable(key, master)),
+            off_reason: key.off_reason,
+            paused: pauses.get(&key.id).filter(|p| p.until_ms > now_ms).copied(),
         })
         .collect();
     ProviderView {
@@ -113,11 +129,12 @@ fn provider_view(provider: &Provider, master: Option<&MasterKey>, lists: &Cache)
         base_url: provider.base_url.clone(),
         messages_auth: provider.messages_auth,
         delegate: provider.delegate,
+        rotate: provider.rotate,
         training: by_base_url(&provider.base_url).map(|row| row.training),
         keys,
         models: lists
             .list(&provider.id, &provider.base_url)
-            .map(|list| list_view(list, now_ms())),
+            .map(|list| list_view(list, now_ms)),
     }
 }
 
@@ -137,10 +154,12 @@ pub(super) fn view(state: &Manage) -> Result<View, Failure> {
     };
     // A list that Beaver cannot read counts as no list.
     let lists = Cache::read(&store.models_path()).unwrap_or_default();
+    let pauses = read_pauses(&store.key_state_path());
+    let now = now_ms();
     let providers = file
         .providers
         .iter()
-        .map(|provider| provider_view(provider, master.as_ref(), &lists))
+        .map(|provider| provider_view(provider, master.as_ref(), &lists, &pauses, now))
         .collect();
     Ok(View {
         providers,
