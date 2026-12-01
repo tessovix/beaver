@@ -15,7 +15,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::guard::single;
 use super::token::Token;
-use super::{agents, config, providers};
+use super::{agents, config, models, providers};
 use crate::autostart::{LoginStart, SystemLogin};
 use crate::container::Place;
 use crate::paths::data_dir;
@@ -121,6 +121,16 @@ impl Manage {
         Ok(local_url(port))
     }
 
+    /// Each port that the proxy of this machine can use. A saved key never goes to one.
+    pub(super) fn proxy_ports(&self) -> Vec<u16> {
+        let saved = match self.run.proxy_override {
+            Some(over) => Some(over.port),
+            None => self.settings().ok().map(|settings| settings.port),
+        };
+        let running = [Some(self.run.start_port), self.run.own_port, saved];
+        running.into_iter().flatten().collect()
+    }
+
     /// The lock for a write. Move it into the blocking task.
     pub(super) async fn write_lock(&self) -> OwnedMutexGuard<()> {
         Arc::clone(&self.writes).lock_owned().await
@@ -206,6 +216,7 @@ pub(super) fn routes(state: Shared) -> Router {
             get(providers::show).post(providers::change),
         )
         .route("/api/providers/beaver-key", post(providers::beaver_key))
+        .route("/api/providers/models", post(models::update))
         .route_layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state),

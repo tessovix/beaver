@@ -5,6 +5,7 @@ pub mod autostart;
 pub mod browser;
 pub mod container;
 pub mod meter;
+pub mod models;
 pub mod paths;
 pub mod ports;
 pub mod price;

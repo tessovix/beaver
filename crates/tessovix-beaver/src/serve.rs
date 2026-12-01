@@ -21,6 +21,7 @@ use crate::usage::UsageTap;
 
 mod access;
 mod credential;
+mod free;
 mod guard;
 mod health;
 mod host;
@@ -37,6 +38,7 @@ pub use keys::watch_providers;
 pub use local::{LocalBackend, LocalBackendError};
 pub use reload::LocalSource;
 pub use run::{prepare, run, run_on};
+pub(crate) use state::builder as client_builder;
 
 use access::Caller;
 use guard::{Guard, Tapped};
@@ -203,10 +205,14 @@ async fn forward(
     });
     // A request for the local model needs no saved provider.
     let saved = if local.is_none() && caller == Caller::Beaver {
-        let port = st.cfg.listen_port;
-        match access::upstream(&providers, uri.path(), &headers, port) {
-            Ok(upstream) => Some(upstream),
-            Err(refusal) => return access::reply(refusal),
+        let (port, path) = (st.cfg.listen_port, uri.path());
+        let found = access::upstream(&providers, path, &headers, port).map_err(access::reply);
+        match found {
+            Ok(up) => match free::stop(up, &method, path, &headers, &body, now_ms()) {
+                Some(reply) => return reply,
+                None => Some(up),
+            },
+            Err(reply) => return reply,
         }
     } else {
         None
@@ -214,7 +220,7 @@ async fn forward(
     let mut guard = features.map(|(api, f)| {
         let mut guard = Guard::new(&st, api, &f, &headers, session_hdr, started);
         if let Some(upstream) = saved {
-            guard.seller = upstream.seller;
+            guard.use_saved(upstream);
         }
         if local.is_some() {
             guard.row.route = ROUTE_LOCAL.to_owned();

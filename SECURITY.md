@@ -20,7 +20,9 @@ The [README](README.md#saved-keys) gives the full rules.
 | A change of a base address in the file | The saved key opens only with its own provider, key id, and address |
 | A request that has no Beaver key | It never gets a saved key |
 | A web page of another site | Local `Host` check, `Origin` check, and a token for each run |
-| A redirect of a provider | The proxy does not follow it |
+| A redirect of a provider | The proxy and the model list request do not follow it |
+| A paid model on a **Free only** key | The proxy refuses each request that it cannot show to be free |
+| A large or false model list | Limits on size, count, and time. An unreadable price is not free |
 
 Beaver does **not** protect against these:
 
@@ -28,5 +30,7 @@ Beaver does **not** protect against these:
 - Another user of the same machine who sees the page token. That user can change your providers,
   make a new Beaver key, and use your saved keys.
 - A person who has your Beaver key and can reach the proxy.
-- A provider that you select. It gets your key and your requests.
+- A provider that you select. It gets your key and your requests. Its model list says which
+  models are free, and it decides what it charges. A `GET` request always goes to it, except the
+  model list route.
 - A network between a client and a proxy that listens on a network address. The proxy has no TLS.

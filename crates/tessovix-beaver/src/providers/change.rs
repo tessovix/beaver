@@ -52,7 +52,7 @@ pub enum Change {
         /// The key.
         key: String,
     },
-    /// Names, enables, or disables a key.
+    /// Names, enables, or disables a key, and sets "free only".
     UpdateKey {
         /// Provider id.
         provider: String,
@@ -62,6 +62,9 @@ pub enum Change {
         name: String,
         /// True if Beaver can use the key.
         enabled: bool,
+        /// True if Beaver accepts only free models. `None`: no change.
+        #[serde(default)]
+        free_only: Option<bool>,
     },
     /// Removes a key.
     RemoveKey {
@@ -190,6 +193,7 @@ pub(super) fn apply(
                 nonce,
                 ciphertext,
                 enabled: true,
+                free_only: false,
             });
         }
         Change::UpdateKey {
@@ -197,6 +201,7 @@ pub(super) fn apply(
             key_id,
             name,
             enabled,
+            free_only,
         } => {
             let name = checked_name(&name)?;
             let provider = find(file, &provider)?;
@@ -204,6 +209,7 @@ pub(super) fn apply(
             let key = &mut provider.keys[index];
             key.name = name;
             key.enabled = enabled;
+            key.free_only = free_only.unwrap_or(key.free_only);
         }
         Change::RemoveKey { provider, key_id } => {
             let provider = find(file, &provider)?;

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
+use crate::models::{Cache, Stamp, stamp};
 use crate::providers::{MasterKey, ProviderFile, Snapshot, Store, check_master};
 
 #[cfg(test)]
@@ -19,10 +20,29 @@ struct Seen {
     file: Option<ProviderFile>,
     master: Option<MasterKey>,
     problem: Option<String>,
+    /// The model lists, if their file changed after the last read.
+    models: Option<(Option<Stamp>, Cache)>,
+}
+
+/// The files of the providers, and the model lists if their stamp is not `known`.
+fn read(store: &Store, known: Option<Stamp>) -> Seen {
+    let path = store.models_path();
+    let now = stamp(&path);
+    let models = (now != known).then(|| {
+        let cache = Cache::read(&path).unwrap_or_else(|error| {
+            tracing::warn!(%error, "model lists not usable");
+            Cache::default()
+        });
+        (now, cache)
+    });
+    Seen {
+        models,
+        ..read_providers(store)
+    }
 }
 
 /// A missing or invalid provider file gives no file, so no Beaver key and no provider.
-fn read(store: &Store) -> Seen {
+fn read_providers(store: &Store) -> Seen {
     let file = match store.read() {
         Ok(file) => file,
         Err(e) => {
@@ -49,6 +69,7 @@ fn read(store: &Store) -> Seen {
         file,
         master,
         problem,
+        models: None,
     }
 }
 
@@ -59,6 +80,8 @@ struct Reload {
     master: Option<MasterKey>,
     /// A read found a file before.
     present: bool,
+    stamp: Option<Stamp>,
+    cache: Cache,
     logged: Option<String>,
 }
 
@@ -70,13 +93,19 @@ impl Reload {
         self.present |= seen.file.is_some();
         let warning = problem.clone().filter(|p| self.logged.as_ref() != Some(p));
         self.logged = problem;
-        if seen.file == self.file && seen.master == self.master {
+        let mut new_lists = false;
+        if let Some((stamp, cache)) = seen.models {
+            new_lists = cache != self.cache;
+            self.stamp = stamp;
+            self.cache = cache;
+        }
+        if !new_lists && seen.file == self.file && seen.master == self.master {
             return (None, warning);
         }
         let snapshot = seen
             .file
             .as_ref()
-            .map(|file| Snapshot::build(file, seen.master.as_ref()))
+            .map(|file| Snapshot::build(file, seen.master.as_ref()).with_models(&self.cache))
             .unwrap_or_default();
         self.file = seen.file;
         self.master = seen.master;
@@ -97,7 +126,7 @@ pub fn watch_providers(store: Option<Store>, every: Duration) -> watch::Receiver
         return watch::channel(Arc::default()).1;
     };
     let mut reload = Reload::default();
-    let (first, warning) = reload.step(read(&store));
+    let (first, warning) = reload.step(read(&store, None));
     warn(warning);
     let (sender, receiver) = watch::channel(Arc::new(first.unwrap_or_default()));
     let store = Arc::new(store);
@@ -108,7 +137,8 @@ pub fn watch_providers(store: Option<Store>, every: Duration) -> watch::Receiver
                 () = sender.closed() => break,
             }
             let files = Arc::clone(&store);
-            let Ok(seen) = tokio::task::spawn_blocking(move || read(&files)).await else {
+            let known = reload.stamp;
+            let Ok(seen) = tokio::task::spawn_blocking(move || read(&files, known)).await else {
                 // Fail closed: without a read, no saved key stays in use.
                 tracing::warn!("the read of the providers file stopped");
                 reload = Reload::default();

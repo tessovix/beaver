@@ -90,6 +90,9 @@ pub struct SavedKey {
     pub ciphertext: String,
     /// Beaver uses the first enabled key.
     pub enabled: bool,
+    /// With the Beaver key, Beaver accepts only a free model.
+    #[serde(default)]
+    pub free_only: bool,
 }
 
 impl fmt::Debug for SavedKey {
