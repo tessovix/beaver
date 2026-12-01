@@ -37,7 +37,7 @@ impl Inner {
 }
 
 /// No client follows a redirect: it would send `x-api-key` to another host.
-fn builder() -> ClientBuilder {
+pub(crate) fn builder() -> ClientBuilder {
     Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(Policy::none())

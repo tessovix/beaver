@@ -2,12 +2,14 @@
 //! API. Pure: no I/O.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use axum::http::{HeaderName, HeaderValue, header};
 use reqwest::Url;
 
 use super::crypto::{self, MasterKey};
 use super::{ApiKind, MessagesAuth, Provider, ProviderFile, from_hex};
+use crate::models::{Cache, ModelList};
 use crate::price::Seller;
 
 #[cfg(test)]
@@ -16,6 +18,8 @@ mod tests;
 /// Where a request with the Beaver key goes, and the saved key that it gets.
 #[derive(Debug)]
 pub struct Upstream {
+    /// Provider id.
+    pub provider: String,
     /// The base address of the provider.
     pub base: String,
     /// The authentication header and its value. The value is marked as sensitive, so its
@@ -27,6 +31,10 @@ pub struct Upstream {
     pub direct: bool,
     /// The port of an address on this machine (loopback, or all addresses).
     pub local_port: Option<u16>,
+    /// True if the key accepts only free models.
+    pub free_only: bool,
+    /// The last good model list of this address.
+    pub list: Option<Arc<ModelList>>,
 }
 
 /// The state of one API.
@@ -64,6 +72,30 @@ impl Snapshot {
         }
     }
 
+    /// Gives each route the good model list of its provider and address.
+    pub fn with_models(mut self, cache: &Cache) -> Self {
+        for route in [&mut self.chat, &mut self.messages, &mut self.responses] {
+            if let Route::Ready(upstream) = route {
+                let list = cache.list(&upstream.provider, &upstream.base);
+                let good = list.filter(|list| list.fetched_ms.is_some());
+                upstream.list = good.map(|list| Arc::new(list.clone()));
+            }
+        }
+        self
+    }
+
+    /// The state of one provider for `api`, with its first enabled key.
+    pub fn route_of(provider: &Provider, api: ApiKind, master: Option<&MasterKey>) -> Route {
+        // Version 1 uses the first enabled key only. It does not try a next key.
+        let Some(key) = provider.keys.iter().find(|k| k.enabled) else {
+            return Route::NoKey;
+        };
+        master
+            .and_then(|master| provider.open(key, master))
+            .and_then(|text| upstream(provider, api, &text, key.free_only))
+            .map_or(Route::Unreadable, Route::Ready)
+    }
+
     /// True if `given` is the Beaver key.
     pub fn is_beaver_key(&self, given: &[u8]) -> bool {
         let saved = self.beaver.as_deref();
@@ -82,24 +114,15 @@ impl Snapshot {
 
 fn route(file: &ProviderFile, api: ApiKind, master: Option<&MasterKey>) -> Route {
     let selected = file.selected.of(api);
-    let Some(provider) = file
-        .providers
+    file.providers
         .iter()
         .find(|p| Some(p.id.as_str()) == selected)
-    else {
-        return Route::NoProvider;
-    };
-    // Version 1 uses the first enabled key only. It does not try a next key.
-    let Some(key) = provider.keys.iter().find(|k| k.enabled) else {
-        return Route::NoKey;
-    };
-    master
-        .and_then(|master| provider.open(key, master))
-        .and_then(|key| upstream(provider, api, &key))
-        .map_or(Route::Unreadable, Route::Ready)
+        .map_or(Route::NoProvider, |provider| {
+            Snapshot::route_of(provider, api, master)
+        })
 }
 
-fn upstream(provider: &Provider, api: ApiKind, key: &str) -> Option<Upstream> {
+fn upstream(provider: &Provider, api: ApiKind, key: &str, free_only: bool) -> Option<Upstream> {
     let x_api_key = api == ApiKind::Messages && provider.messages_auth == MessagesAuth::XApiKey;
     let (name, text) = if x_api_key {
         (HeaderName::from_static("x-api-key"), key.to_owned())
@@ -109,11 +132,14 @@ fn upstream(provider: &Provider, api: ApiKind, key: &str) -> Option<Upstream> {
     let mut value = HeaderValue::from_str(&text).ok()?;
     value.set_sensitive(true);
     Some(Upstream {
+        provider: provider.id.clone(),
         base: provider.base_url.clone(),
         auth: (name, value),
         seller: Seller::from_base_url(&provider.base_url),
         direct: provider.base_url.starts_with("http://"),
         local_port: local_port(&provider.base_url),
+        free_only,
+        list: None,
     })
 }
 

@@ -56,7 +56,7 @@ You can save your provider keys in Beaver. Your agent then needs only one key: t
 
 1. Start `beaver`, and open the **Providers** view of the web page.
 2. Add a provider: select a preset, or type the base address. Beaver removes a final `/v1`.
-3. Add a key to the provider.
+3. Add a key to the provider. The page then gets the [model list](#model-list).
 4. Select the provider for each API that your agent uses.
 5. **CAUTION:** Beaver shows the new key one time. Select **Make a new Beaver key**, and copy
    the key immediately.
@@ -77,6 +77,7 @@ The proxy with the Beaver key:
   `cookie`, or `account` in its name. It also removes `openai-organization` and `openai-project`.
 - It then adds the saved key. The other headers stay, for example `anthropic-version`.
 - It sends the first key that is on. It does not try the next key after an error.
+- If that key has [Free only](#free-only), it sends only requests for free models.
 - It does not change the model name, and it does not translate between APIs.
 - It serves only the paths below `/v1`.
 - It does not follow a redirect of the provider. It returns 502.
@@ -107,16 +108,70 @@ These rules apply to the keys:
 - A running proxy reads the changes in some seconds. If `providers.json` is missing or not valid,
   the proxy has no Beaver key and no provider.
 
+### Model list
+
+Beaver gets the model list of each provider from `/v1/models`, with the first key that is on.
+
+- It gets the list after you add a key on the page, and when you select **Update model list**.
+- A running proxy gets it again each 6 hours, and at its start if the list is older.
+- The page shows the models, the free models, the prices, the age of the list, and the last
+  error.
+- A failed update keeps the last good list. A new base address removes the use of the old list.
+- The request takes 30 seconds at the most. Beaver reads 8 MiB and 3000 models at the most.
+- It skips a model id that is not 1 to 200 visible ASCII characters.
+- It does not follow a redirect, and it never sends the key to the port of the proxy.
+
+A model is **free** only if all of these are true:
+
+- Each price in the list is zero. A negative price or an unreadable price is not zero.
+- The input price and the output price are zero, or the access tier of the model is `free`.
+- If the list shows an access tier, the tier is `free`.
+- If the list shows a minimum plan price (`min_plan_usd`), that price is the number 0.
+- If the list shows output types, the model gives only text.
+
+A model with no price and no free tier is not free. Beaver does not use the name of a model.
+
+The profile row of a request to a saved provider uses the price of its list for that exact model
+id. This price replaces a Beaver price and a `prices.json` price. A free model costs 0. The list
+has no price for a long prompt, so such a cost can be too low. With no list price, Beaver uses its
+own price table. The default provider never gets a price from a list.
+
+### Free only
+
+Each key has a **Free only** switch. It applies when that key is the first key that is on. It
+applies only to a request with the Beaver key. Your local model has no such rule.
+
+- `GET /v1/models` gives only the free models. Beaver replies itself.
+- Each other request, except `GET` and `HEAD`, must name a free model in a JSON object.
+- Such a request goes only to `/v1/chat/completions`, `/v1/messages`,
+  `/v1/messages/count_tokens`, `/v1/responses`, or `/v1/responses/input_tokens`.
+- The list must be 24 hours old at the most.
+- Beaver refuses a compressed body. It also refuses a checked field that occurs two times, or
+  that has a different case.
+- It refuses `models`, `plugins`, `preset`, `fallbacks`, or `fallback_models` with a value. An
+  empty value passes.
+- It refuses `web_search_options` with a value. Only `null` passes.
+- It refuses a tool with a type that is not `function` or `custom`.
+- It does not send `x-http-method-override`, `x-http-method`, or `x-method-override`.
+- A refused request gets 403. Beaver sends nothing.
+
+**WARNING:** Beaver reads the list of the provider. The provider decides what it charges. Set a
+spend limit at the provider if it has one.
+
+**NOTE:** Some agents send a tool of the provider, such as a web search, or compress the body.
+Turn that feature off for a **Free only** key.
+
 ### Key storage
 
 | File | Location | Content |
 |---|---|---|
 | `providers.json` | Config directory ([Settings](#settings)) | Addresses, encrypted keys, selected providers, hash of the Beaver key |
 | `master.key` | Data directory ([Saved hours](#saved-hours)) | 32 random bytes that encrypt the keys |
+| `models.json` | Data directory | The model list of each provider. It has no key |
 
 - Beaver encrypts each key with AES-256-GCM. The page shows only the last 4 characters of a key
   that has 12 characters or more. There is no export.
-- On Linux, only your user can read the two files.
+- On Linux, only your user can read the three files.
 - `BEAVER_MASTER_KEY` (64 hexadecimal characters) replaces `master.key`. Set it for each Beaver
   process, also for the start at login.
 - If the master key is missing or wrong, Beaver uses no saved key and shows an error. You can only

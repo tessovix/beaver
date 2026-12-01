@@ -12,8 +12,9 @@ use tokio::sync::mpsc;
 use tokio_stream::Stream;
 
 use super::{AppState, elapsed_ms, error_response, header_str, is_anthropic, now_ms};
-use crate::price::Seller;
+use crate::price::{Price, Seller};
 use crate::profile::{Api, Features, Row, agent_from_ua};
+use crate::providers::Upstream;
 use crate::usage::UsageTap;
 
 /// Builds the row when dropped: at stream end, or when the client goes away (`aborted`).
@@ -23,6 +24,8 @@ pub(super) struct Guard {
     pub(super) row: Row,
     /// The seller at the upstream of this request.
     pub(super) seller: Option<&'static Seller>,
+    /// The price in the model list of the saved provider that gets this request.
+    pub(super) listed: Option<Price>,
     pub(super) started: Instant,
     pub(super) tap: Option<UsageTap>,
     pub(super) finished: bool,
@@ -79,10 +82,18 @@ impl Guard {
             } else {
                 st.openai_seller
             },
+            listed: None,
             started,
             tap: None,
             finished: false,
         }
+    }
+
+    /// The request goes to a saved provider: its seller and its list price apply.
+    pub(super) fn use_saved(&mut self, upstream: &Upstream) {
+        self.seller = upstream.seller;
+        let list = upstream.list.as_deref();
+        self.listed = list.and_then(|list| list.price(&self.row.model));
     }
 
     pub(super) fn on_chunk(&mut self, chunk: &[u8]) {
@@ -104,6 +115,8 @@ impl Drop for Guard {
             let u = tap.finish();
             row.cost_usd = if row.route == super::ROUTE_LOCAL {
                 Some(0.0)
+            } else if let Some(price) = self.listed {
+                price.cost(&u, row.ts)
             } else {
                 let prices = &self.st.cfg.prices;
                 prices.cost(&row.model, self.seller, &u, row.ts)

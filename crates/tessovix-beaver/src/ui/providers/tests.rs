@@ -159,13 +159,15 @@ async fn an_invalid_file_shows_and_stays() {
 }
 
 /// Each route of the providers with a body that changes the file.
-fn routes(rig: &Rig) -> [RequestBuilder; 3] {
+fn routes(rig: &Rig) -> [RequestBuilder; 4] {
     let add = json!({"action": "add_provider", "name": "n", "base_url": "https://a.example"});
     [
         rig.bare(Method::GET, "/api/providers"),
         rig.bare(Method::POST, "/api/providers").json(&add),
         rig.bare(Method::POST, "/api/providers/beaver-key")
             .json(&json!({})),
+        rig.bare(Method::POST, "/api/providers/models")
+            .json(&json!({"provider": "p"})),
     ]
 }
 

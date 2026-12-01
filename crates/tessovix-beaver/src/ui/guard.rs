@@ -18,13 +18,14 @@ const SECURITY_HEADERS: [(HeaderName, &str); 4] = [
 ];
 
 /// The only routes that accept a `POST`.
-const POST_PATHS: [&str; 6] = [
+const POST_PATHS: [&str; 7] = [
     "/api/agents/preview",
     "/api/agents/apply",
     "/api/settings",
     "/api/autostart",
     "/api/providers",
     "/api/providers/beaver-key",
+    "/api/providers/models",
 ];
 
 /// Refuses a request that is not local, or has a method or origin that is not permitted, and

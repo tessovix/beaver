@@ -1,4 +1,5 @@
 use super::{GONE, Reload, Seen};
+use crate::models::Cache;
 use crate::providers::ProviderFile;
 
 fn with_file() -> Seen {
@@ -54,4 +55,23 @@ fn a_removed_or_invalid_file_gives_an_empty_snapshot_and_one_warning() {
         assert!(reload.step(with_file()).0.is_some());
         assert_eq!(reload.step(bad()).1.as_deref(), Some(reason));
     }
+}
+
+#[test]
+fn new_model_lists_send_a_new_snapshot() {
+    let mut reload = Reload::default();
+    reload.step(with_file());
+    let same = Seen {
+        models: Some((None, Cache::default())),
+        ..with_file()
+    };
+    assert!(reload.step(same).0.is_none());
+    let list = r#"{"providers":{"p":{"base_url":"https://a.example","attempted_ms":1,
+        "fetched_ms":1,"error":null,"models":{}}}}"#;
+    let new = Seen {
+        models: serde_json::from_str(list).ok().map(|cache| (None, cache)),
+        ..with_file()
+    };
+    assert!(reload.step(new).0.is_some());
+    assert!(reload.step(with_file()).0.is_none());
 }

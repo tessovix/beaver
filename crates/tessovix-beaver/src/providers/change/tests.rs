@@ -162,3 +162,15 @@ fn an_unknown_action_or_field_is_not_a_change() {
         );
     }
 }
+
+#[test]
+fn a_file_with_no_free_only_field_stays_valid() {
+    let (mut file, id) = one();
+    add_key(&mut file, &id, KEY).unwrap();
+    assert!(!file.providers[0].keys[0].free_only);
+    let mut value = serde_json::to_value(&file).unwrap();
+    let key = value["providers"][0]["keys"][0].as_object_mut().unwrap();
+    assert!(key.remove("free_only").is_some());
+    let old = ProviderFile::parse(value.to_string().as_bytes()).unwrap();
+    assert_eq!(old, file);
+}

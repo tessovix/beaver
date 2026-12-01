@@ -1,5 +1,5 @@
 //! The files: `providers.json` in the config directory, and `master.key` in the data directory.
-//! Each function does blocking I/O.
+//! The model lists are in the data directory too. Each function does blocking I/O.
 
 use std::ffi::OsString;
 use std::fs::{DirBuilder, File, OpenOptions};
@@ -18,6 +18,7 @@ mod tests;
 pub const MASTER_KEY_VAR: &str = "BEAVER_MASTER_KEY";
 const FILE_NAME: &str = "providers.json";
 const KEY_FILE_NAME: &str = "master.key";
+const MODELS_FILE_NAME: &str = "models.json";
 const MAX_FILE_BYTES: usize = 256 * 1024;
 const MASTER_BYTES: u64 = 32;
 
@@ -42,6 +43,7 @@ pub fn check_master(file: &ProviderFile, master: Option<&MasterKey>) -> Result<(
 pub struct Store {
     file: PathBuf,
     key_file: PathBuf,
+    models: PathBuf,
     /// The value of [`MASTER_KEY_VAR`].
     variable: Option<OsString>,
 }
@@ -52,6 +54,7 @@ impl Store {
         Self {
             file: config_dir.join(FILE_NAME),
             key_file: data_dir.join(KEY_FILE_NAME),
+            models: data_dir.join(MODELS_FILE_NAME),
             variable: variable.filter(|value| !value.is_empty()),
         }
     }
@@ -64,6 +67,11 @@ impl Store {
     /// The location of the provider file.
     pub fn path(&self) -> &Path {
         &self.file
+    }
+
+    /// The location of the model lists.
+    pub fn models_path(&self) -> PathBuf {
+        self.models.clone()
     }
 
     /// Reads and checks the provider file. `None` if there is no file.

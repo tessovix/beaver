@@ -146,6 +146,9 @@ h3 { margin: 24px 0 8px; font: 700 0.95rem var(--mono); }
 .key label { display: flex; flex-direction: column; max-width: 32rem; }
 .card .settings, details { margin-top: 16px; }
 summary { min-height: 38px; cursor: pointer; }
+details label { display: flex; flex-direction: column; max-width: 32rem; }
+.key label.toggle { flex-direction: row; }
+details tbody th { white-space: normal; overflow-wrap: anywhere; }
 a { color: var(--text); }
 #beaver-key { font-family: var(--mono); overflow-wrap: anywhere; user-select: all; }
 @media (max-width: 30rem) {

@@ -5,13 +5,14 @@ use crate::ui::harness::{Rig, error_of};
 use crate::ui::token::Token;
 
 const GET_PATHS: [&str; 3] = ["/api/agents", "/api/settings", "/api/providers"];
-const POST_PATHS: [&str; 6] = [
+const POST_PATHS: [&str; 7] = [
     "/api/agents/preview",
     "/api/agents/apply",
     "/api/settings",
     "/api/autostart",
     "/api/providers",
     "/api/providers/beaver-key",
+    "/api/providers/models",
 ];
 
 /// A body that changes something, if the server accepts the request.
@@ -27,6 +28,7 @@ fn body(rig: &Rig, path: &str) -> Value {
             "action": "add_provider", "name": "n", "base_url": "https://a.example",
         }),
         "/api/providers/beaver-key" => json!({}),
+        "/api/providers/models" => json!({"provider": "p"}),
         _ => json!({"on": true}),
     }
 }

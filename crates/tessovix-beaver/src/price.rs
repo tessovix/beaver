@@ -44,6 +44,40 @@ pub struct LongPrompt {
 }
 
 impl Price {
+    /// Fixed prices: input, cache read, cache write, output.
+    pub(crate) fn flat([input, cache_read, cache_write, output]: [f64; 4]) -> Self {
+        Self {
+            input,
+            cache_read,
+            cache_write,
+            output,
+            long_prompt: None,
+            peak: None,
+        }
+    }
+
+    /// Cost in USD of one request at the time `ts_ms`; `None` when no usage was observed.
+    pub fn cost(&self, u: &Usage, ts_ms: u64) -> Option<f64> {
+        if u.input_tokens.is_none()
+            && u.cache_read_tokens.is_none()
+            && u.cache_write_tokens.is_none()
+            && u.output_tokens.is_none()
+        {
+            return None;
+        }
+        let prompt = [u.input_tokens, u.cache_read_tokens, u.cache_write_tokens]
+            .into_iter()
+            .flatten()
+            .fold(0, u64::saturating_add);
+        let p = self.at_time(ts_ms).for_prompt(prompt);
+        let m = |n: Option<u64>, per_m: f64| n.unwrap_or(0) as f64 * per_m;
+        let total = m(u.input_tokens, p.input)
+            + m(u.cache_read_tokens, p.cache_read)
+            + m(u.cache_write_tokens, p.cache_write)
+            + m(u.output_tokens, p.output);
+        Some(total / 1_000_000.0)
+    }
+
     /// The prices of one request at the time `ts_ms` (Unix milliseconds).
     pub fn at_time(&self, ts_ms: u64) -> Self {
         let factor = self.peak.map_or(1.0, |peak| peak.factor_at(ts_ms));
@@ -254,25 +288,7 @@ impl Prices {
         u: &Usage,
         ts_ms: u64,
     ) -> Option<f64> {
-        let p = self.lookup(model, seller)?;
-        if u.input_tokens.is_none()
-            && u.cache_read_tokens.is_none()
-            && u.cache_write_tokens.is_none()
-            && u.output_tokens.is_none()
-        {
-            return None;
-        }
-        let prompt = [u.input_tokens, u.cache_read_tokens, u.cache_write_tokens]
-            .into_iter()
-            .flatten()
-            .fold(0, u64::saturating_add);
-        let p = p.at_time(ts_ms).for_prompt(prompt);
-        let m = |n: Option<u64>, per_m: f64| n.unwrap_or(0) as f64 * per_m;
-        let total = m(u.input_tokens, p.input)
-            + m(u.cache_read_tokens, p.cache_read)
-            + m(u.cache_write_tokens, p.cache_write)
-            + m(u.output_tokens, p.output);
-        Some(total / 1_000_000.0)
+        self.lookup(model, seller)?.cost(u, ts_ms)
     }
 }
 

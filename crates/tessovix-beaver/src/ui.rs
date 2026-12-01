@@ -12,6 +12,7 @@ mod api;
 mod config;
 mod guard;
 mod manage;
+mod models;
 mod providers;
 mod token;
 
@@ -46,6 +47,7 @@ const HEATMAP_JS: &str = include_str!("ui/assets/heatmap.js");
 const AGENTS_JS: &str = include_str!("ui/assets/agents.js");
 const SETTINGS_JS: &str = include_str!("ui/assets/settings.js");
 const PROVIDERS_JS: &str = include_str!("ui/assets/providers.js");
+const MODELS_JS: &str = include_str!("ui/assets/models.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -128,6 +130,7 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/agents.js", get(|| asset(SCRIPT, AGENTS_JS)))
         .route("/settings.js", get(|| asset(SCRIPT, SETTINGS_JS)))
         .route("/providers.js", get(|| asset(SCRIPT, PROVIDERS_JS)))
+        .route("/models.js", get(|| asset(SCRIPT, MODELS_JS)))
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(source))
         .merge(manage::routes(manage))

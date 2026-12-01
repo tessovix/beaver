@@ -47,6 +47,8 @@ pub struct Server {
     pub url: String,
     seen: Arc<Mutex<Vec<Seen>>>,
     redirect: Arc<Mutex<Option<String>>>,
+    #[allow(dead_code, reason = "only one test file changes the reply")]
+    reply: Arc<Mutex<String>>,
 }
 
 impl Server {
@@ -54,17 +56,21 @@ impl Server {
         let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
         let redirect: Arc<Mutex<Option<String>>> = Arc::default();
         let (log, to) = (Arc::clone(&seen), Arc::clone(&redirect));
+        let usage = r#"{"usage":{"input_tokens":1000}}"#.to_owned();
+        let reply = Arc::new(Mutex::new(usage));
+        let next = Arc::clone(&reply);
         let app = Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
             let path = uri.to_string();
             log.lock().unwrap().push(Seen { path, headers });
             let to = to.lock().unwrap().clone();
+            let body = next.lock().unwrap().clone();
             async move {
                 match to {
                     Some(to) => {
                         let status = StatusCode::TEMPORARY_REDIRECT;
                         (status, [(header::LOCATION, to)]).into_response()
                     }
-                    None => r#"{"usage":{"input_tokens":1000}}"#.into_response(),
+                    None => body.into_response(),
                 }
             }
         });
@@ -72,7 +78,14 @@ impl Server {
             url: spawn(app).await,
             seen,
             redirect,
+            reply,
         }
+    }
+
+    /// Changes the body of each next reply.
+    #[allow(dead_code, reason = "only one test file changes the reply")]
+    pub fn reply_with(&self, body: &str) {
+        body.clone_into(&mut self.reply.lock().unwrap());
     }
 
     pub fn count(&self) -> usize {

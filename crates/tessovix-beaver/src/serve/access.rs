@@ -18,6 +18,12 @@ const SECRET_CHARS: usize = 64;
 const CREDENTIAL_WORDS: [&str; 7] = [
     "auth", "api-key", "apikey", "token", "secret", "cookie", "account",
 ];
+/// Headers that tell some servers to use a different method.
+const METHOD_OVERRIDES: [&str; 3] = [
+    "x-http-method-override",
+    "x-http-method",
+    "x-method-override",
+];
 /// Client headers that name an account, with none of these words.
 const ACCOUNT_HEADERS: [&str; 2] = ["openai-organization", "openai-project"];
 
@@ -186,11 +192,13 @@ fn is_client_credential(name: &str) -> bool {
     CREDENTIAL_WORDS.iter().any(|word| name.contains(word)) || ACCOUNT_HEADERS.contains(&name)
 }
 
-/// The headers for a saved provider: no credential of the client, and the saved key.
+/// The headers for a saved provider: no credential of the client, and the saved key. A "free
+/// only" key also sends no header that changes the method.
 pub(super) fn saved_headers(from: &HeaderMap, upstream: &Upstream) -> HeaderMap {
     let mut headers: HeaderMap = provider_headers(from)
         .iter()
         .filter(|(name, _)| !is_client_credential(name.as_str()))
+        .filter(|(name, _)| !(upstream.free_only && METHOD_OVERRIDES.contains(&name.as_str())))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
     let (name, value) = &upstream.auth;

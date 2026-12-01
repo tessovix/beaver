@@ -7,6 +7,8 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::manage::{Failure, Manage, Shared, accept, blocking};
+use super::models::{ListView, list_view, now_ms};
+use crate::models::Cache;
 use crate::providers::{
     Change, MasterKey, MessagesAuth, PRESETS, Preset, Provider, ProviderError, ProviderFile,
     Selected, Store, check_master,
@@ -21,6 +23,7 @@ struct KeyView {
     name: String,
     last4: String,
     enabled: bool,
+    free_only: bool,
     /// False if the master key does not open this key.
     readable: bool,
 }
@@ -32,6 +35,8 @@ struct ProviderView {
     base_url: String,
     messages_auth: MessagesAuth,
     keys: Vec<KeyView>,
+    /// The model list of this address, after the first try.
+    models: Option<ListView>,
 }
 
 #[derive(Serialize)]
@@ -60,7 +65,7 @@ pub(super) struct BeaverKey {
     key: String,
 }
 
-fn store(state: &Manage) -> Result<&Store, Failure> {
+pub(super) fn store(state: &Manage) -> Result<&Store, Failure> {
     state.machine.providers.as_ref().ok_or_else(|| {
         let message = "Beaver cannot find its config and data directories.";
         Failure::new(StatusCode::INTERNAL_SERVER_ERROR, message)
@@ -85,7 +90,7 @@ fn failure(error: ProviderError) -> Failure {
     Failure::new(status, error.to_string())
 }
 
-fn provider_view(provider: &Provider, master: Option<&MasterKey>) -> ProviderView {
+fn provider_view(provider: &Provider, master: Option<&MasterKey>, lists: &Cache) -> ProviderView {
     let keys = provider
         .keys
         .iter()
@@ -94,6 +99,7 @@ fn provider_view(provider: &Provider, master: Option<&MasterKey>) -> ProviderVie
             name: key.name.clone(),
             last4: key.last4.clone(),
             enabled: key.enabled,
+            free_only: key.free_only,
             readable: master.is_some_and(|master| provider.readable(key, master)),
         })
         .collect();
@@ -103,11 +109,14 @@ fn provider_view(provider: &Provider, master: Option<&MasterKey>) -> ProviderVie
         base_url: provider.base_url.clone(),
         messages_auth: provider.messages_auth,
         keys,
+        models: lists
+            .list(&provider.id, &provider.base_url)
+            .map(|list| list_view(list, now_ms())),
     }
 }
 
 /// The file and the master key on the disk. Blocking.
-fn view(state: &Manage) -> Result<View, Failure> {
+pub(super) fn view(state: &Manage) -> Result<View, Failure> {
     let store = store(state)?;
     let (file, read_error) = match store.read() {
         Ok(file) => (file.unwrap_or_default(), None),
@@ -120,10 +129,12 @@ fn view(state: &Manage) -> Result<View, Failure> {
         }
         Err(e) => (None, Some(e)),
     };
+    // A list that Beaver cannot read counts as no list.
+    let lists = Cache::read(&store.models_path()).unwrap_or_default();
     let providers = file
         .providers
         .iter()
-        .map(|provider| provider_view(provider, master.as_ref()))
+        .map(|provider| provider_view(provider, master.as_ref(), &lists))
         .collect();
     Ok(View {
         providers,

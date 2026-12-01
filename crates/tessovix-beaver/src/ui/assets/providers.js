@@ -88,8 +88,9 @@ function keyRow(provider, key) {
   parts.push(key.last4 ? `ends with ${key.last4}` : "end not shown");
   if (!key.readable) parts.push("cannot be read: remove it and add it again");
   const target = { provider: provider.id, key_id: key.id };
-  const update = (enabled, done) =>
-    change({ action: "update_key", ...target, name: name.value, enabled }, done);
+  // A field that is not in `values` stays as it is.
+  const update = (enabled, done, values = {}) =>
+    change({ action: "update_key", ...target, name: name.value, enabled, ...values }, done);
   const what = `key ${key.name} of ${provider.name}`;
   const actions = element("div", undefined, "actions");
   actions.append(
@@ -103,6 +104,8 @@ function keyRow(provider, key) {
     }),
   );
   row.append(nameLabel, element("p", `${parts.join(", ")}.`, key.readable ? "hint" : "flag"));
+  row.append(freeOnlySwitch(key.free_only, what,
+    (free_only) => update(key.enabled, "Saved.", { free_only })));
   row.append(actions);
   return row;
 }
@@ -115,7 +118,7 @@ function addKeyForm(provider) {
     body.key = key.value.trim();
     // The key does not stay on the page, also after an error.
     key.value = "";
-    await change(body, "The key is saved.");
+    if (await change(body, "The key is saved.")) await updateModels(provider.id);
   });
 }
 
@@ -161,7 +164,7 @@ function providerCard(provider) {
       }
     }),
   );
-  card.append(element("h3", provider.name), list, ...keys);
+  card.append(element("h3", provider.name), list, ...keys, modelSection(provider));
   card.append(addKeyForm(provider), editForm(provider), actions);
   return card;
 }

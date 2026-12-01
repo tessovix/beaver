@@ -142,3 +142,39 @@ fn an_address_on_this_machine_has_its_port() {
         assert_eq!(ready(&snapshot, ApiKind::Chat).local_port, port, "{base}");
     }
 }
+
+#[test]
+fn a_route_gets_only_the_good_list_of_its_provider_and_address() {
+    let saved = file("https://a.example", "bearer", &["one"]);
+    let id = saved.providers[0].id.clone();
+    let list = |base: &str, fetched: Value| {
+        json!({"base_url": base, "attempted_ms": 2, "fetched_ms": fetched, "error": null,
+            "models": {"m": {"free": true, "input": null, "output": null,
+                "cache_read": null, "cache_write": null}}})
+    };
+    let with = |provider: &str, list: Value| {
+        let cache = serde_json::from_value(json!({"providers": {provider: list}})).unwrap();
+        let snapshot = Snapshot::build(&saved, Some(&master())).with_models(&cache);
+        APIS.map(|api| ready(&snapshot, api).list.is_some())
+    };
+    let good = list("https://a.example", json!(1));
+    assert_eq!(with(&id, good.clone()), [true; 3]);
+    assert_eq!(with("other", good), [false; 3]);
+    let old_base = list("https://b.example", json!(1));
+    assert_eq!(with(&id, old_base), [false; 3]);
+    let never = list("https://a.example", Value::Null);
+    assert_eq!(with(&id, never), [false; 3]);
+}
+
+#[test]
+fn the_free_only_switch_of_the_first_enabled_key_applies() {
+    let mut saved = file("https://a.example", "bearer", &["one", "two"]);
+    saved.providers[0].keys[1].free_only = true;
+    let free_only = |saved: &ProviderFile| {
+        let snapshot = Snapshot::build(saved, Some(&master()));
+        ready(&snapshot, ApiKind::Chat).free_only
+    };
+    assert!(!free_only(&saved));
+    saved.providers[0].keys[0].enabled = false;
+    assert!(free_only(&saved));
+}

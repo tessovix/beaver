@@ -10,6 +10,7 @@ use super::host::protect;
 use super::keys::watch_providers;
 use super::reload::{RELOAD_EVERY, watch_local};
 use super::{LocalSource, ServeConfig, router};
+use crate::models::spawn_updates;
 use crate::paths::{config_dir, data_dir, default_profile_path, load_or_create_salt};
 use crate::price::Prices;
 use crate::profile::spawn_writer;
@@ -47,7 +48,13 @@ pub fn prepare(profile: Option<PathBuf>, local: LocalSource, port: u16) -> anyho
     }
     tracing::info!(profile = %path.display(), "request profile");
     // With no config directory, there is no saved provider.
-    let store = config_dir().map(|config| Store::from_env(&config, &dir));
+    let config = config_dir();
+    let store = config
+        .as_deref()
+        .map(|config| Store::from_env(config, &dir));
+    if let Some(config) = &config {
+        spawn_updates(Store::from_env(config, &dir), port);
+    }
     let providers = watch_providers(store, RELOAD_EVERY);
     router(ServeConfig {
         anthropic_base,
