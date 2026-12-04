@@ -18,7 +18,7 @@ cargo build --release -p tessovix-beaver
 | `beaver meter` | Tokens and cost from the local logs of five coding agents |
 | `beaver ui` | The web page without the proxy |
 | `beaver serve` | Local proxy that records one row for each request, with no content |
-| `beaver setup claude-code\|codex\|opencode` | Point an agent at the proxy; `--remove` undoes it |
+| `beaver setup claude-code\|codex\|opencode` | Point an agent at the proxy; `--remove` undoes it. `beaver setup opencode --provider ID` adds a [saved provider](#opencode-with-a-saved-provider) |
 | `beaver autostart on\|off` | Start `beaver serve` at login |
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
@@ -389,8 +389,30 @@ path, or reply text. `beaver report` shows the totals.
 
 ## OpenCode with a saved provider
 
-OpenCode can use a saved provider through the proxy. Put this in the OpenCode config, for example
-`~/.config/opencode/opencode.json`:
+OpenCode can use a saved provider through the proxy. One command adds it to the OpenCode config:
+
+```bash
+beaver setup opencode --provider <saved provider id>
+beaver setup opencode --provider <saved provider id> --remove
+```
+
+1. The Providers page shows the id of each saved provider. Update its model list there first.
+2. The command writes the block `providers.beaver` with the proxy address and the model list of
+   that provider. The block has no API key.
+3. Set the variable `BEAVER_API_KEY` to the [Beaver key](#saved-keys).
+4. Start `beaver`, then run `opencode run --model "beaver/<model id>" "your task"`.
+
+- The proxy sends the request to the provider that you selected for chat completions. The
+  command prints a note if that is a different provider.
+- The command keeps the other keys of the config file, and saves a backup one time. It stops
+  and writes nothing if the file is not valid JSON, or if `providers.beaver` is not from Beaver.
+- `--remove` removes only the block that Beaver added. It works also if the provider is gone.
+- The file is `opencode.json` in the OpenCode config directory (see
+  [Docker](#docker) for `BEAVER_OPENCODE_DIR`). Without `--provider`, the command sets only the
+  address of the proxy, as before.
+
+You can also edit the config by hand. Put this block in `~/.config/opencode/opencode.json`, and
+replace `<model id>` with a model of the provider:
 
 ```json
 {
@@ -406,10 +428,6 @@ OpenCode can use a saved provider through the proxy. Put this in the OpenCode co
   }
 }
 ```
-
-1. Replace `<model id>` with a model of the provider that you selected for chat completions.
-2. Set the variable `BEAVER_API_KEY` to the [Beaver key](#saved-keys).
-3. Start `beaver`, then run `opencode run --model "beaver/<model id>" "your task"`.
 
 This config is checked with OpenCode 2.2.6.
 

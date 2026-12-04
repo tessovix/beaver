@@ -169,10 +169,12 @@ mod api_key;
 mod edit;
 mod manual;
 mod plan;
+mod provider;
 
 pub use edit::{edit_json, edit_toml};
 pub use manual::Unmanaged;
 pub use plan::{Plan, State, Status, apply, plan, status};
+pub use provider::run_provider;
 
 #[cfg(test)]
 mod tests;

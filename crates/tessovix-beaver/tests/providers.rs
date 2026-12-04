@@ -174,7 +174,7 @@ async fn no_selected_provider_or_no_enabled_key_sends_nothing() {
     rig.settle().await;
     for (path, word) in [
         ("/v1/chat/completions", "No provider is selected"),
-        ("/v1/messages", "no enabled key"),
+        ("/v1/messages", "no usable key"),
     ] {
         let (status, body) = rig.post(path, &headers).await;
         assert_eq!(status, 400);

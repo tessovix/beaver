@@ -67,7 +67,7 @@ fn render(providers: &[&Provider], lists: &Cache, query: &Query, now_ms: u64) ->
             provider.name, provider.id
         );
         match provider.usable_keys().next() {
-            None => out.push_str("No key is on, so a task cannot go to this provider.\n"),
+            None => out.push_str("No usable key exists, so a task cannot go to this provider.\n"),
             Some(key) if key.free_only => {
                 out.push_str("The key is \"Free only\": only free models work.\n");
             }
@@ -113,3 +113,6 @@ pub fn list(context: &Context, query: &Query, now_ms: u64) -> Result<String, Del
     let lists = Cache::read(&context.store.models_path())?;
     Ok(render(&providers, &lists, query, now_ms))
 }
+
+#[cfg(test)]
+mod tests;
