@@ -14,7 +14,20 @@ use super::opencode;
 ///
 /// Fails only if no root can be read. Other failures are counted in the records.
 pub fn scan(roots: &[PathBuf], filter: Filter, format: LogFormat) -> io::Result<Records> {
+    scan_with(roots, filter, format, false)
+}
+
+/// Like [`scan`]. With `trace`, the records also hold the events of the cost breakdown.
+pub(super) fn scan_with(
+    roots: &[PathBuf],
+    filter: Filter,
+    format: LogFormat,
+    trace: bool,
+) -> io::Result<Records> {
     let mut collector = Collector::new(filter, ENTRY_CAP).format(format);
+    if trace {
+        collector = collector.traced();
+    }
     if format == LogFormat::OpenCode {
         return opencode::scan(roots, collector);
     }

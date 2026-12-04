@@ -78,6 +78,10 @@ enum Cmd {
         /// opencode, the directory that holds opencode.db.
         #[arg(long)]
         dir: Option<PathBuf>,
+        /// Print the cost breakdown: large and repeated reads, images, failure loops, turns, and
+        /// compaction.
+        #[arg(long)]
+        breakdown: bool,
         /// Print JSON.
         #[arg(long)]
         json: bool,
@@ -163,8 +167,9 @@ async fn main() -> Result<()> {
             days,
             project,
             dir,
+            breakdown,
             json,
-        } => meter_cmd(meter_source(agent, dir)?, days, project, json),
+        } => meter_cmd(meter_source(agent, dir)?, days, project, breakdown, json),
         Cmd::Ui { listen, no_open } => app::page(listen, !no_open).await,
         Cmd::Mcp => mcp_cmd().await,
     }
@@ -234,7 +239,23 @@ fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter:
     })
 }
 
-fn meter_cmd(source: meter::Source, days: u32, project: Option<String>, json: bool) -> Result<()> {
+fn meter_cmd(
+    source: meter::Source,
+    days: u32,
+    project: Option<String>,
+    breakdown: bool,
+    json: bool,
+) -> Result<()> {
+    if breakdown {
+        let breakdown = source
+            .breakdown(days, project)
+            .context("cannot read the log directories")?;
+        match json {
+            true => println!("{}", meter::breakdown_to_json(&breakdown)?),
+            false => print!("{}", meter::breakdown_to_text(&breakdown)),
+        }
+        return Ok(());
+    }
     let summary = source
         .report(days, project)
         .context("cannot read the log directories")?;

@@ -4,11 +4,12 @@
 //! `0.0.0.0`: the container publishes the port on a loopback address of the host. Each request
 //! needs a local `Host` header, so that another web page cannot reach it with DNS rebinding. It
 //! sends no CORS header. A `POST` needs the origin of this page. The routes that read or change
-//! the setup, the money numbers, the providers, or the provider catalog need a token that is new
-//! for each run. The page and its files are in the program.
+//! the setup, the money numbers, the cost breakdown, the providers, or the provider catalog need a
+//! token that is new for each run. The page and its files are in the program.
 
 mod agents;
 mod api;
+mod breakdown;
 mod catalog;
 mod config;
 mod guard;
@@ -53,6 +54,7 @@ const MODELS_JS: &str = include_str!("ui/assets/models.js");
 const CATALOG_JS: &str = include_str!("ui/assets/catalog.js");
 const ROTATION_JS: &str = include_str!("ui/assets/rotation.js");
 const MONEY_JS: &str = include_str!("ui/assets/money.js");
+const BREAKDOWN_JS: &str = include_str!("ui/assets/breakdown.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -140,8 +142,10 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/catalog.js", get(|| asset(SCRIPT, CATALOG_JS)))
         .route("/rotation.js", get(|| asset(SCRIPT, ROTATION_JS)))
         .route("/money.js", get(|| asset(SCRIPT, MONEY_JS)))
+        .route("/breakdown.js", get(|| asset(SCRIPT, BREAKDOWN_JS)))
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(Arc::clone(&source)))
+        .merge(breakdown::routes(Arc::clone(&manage), Arc::clone(&source)))
         .merge(money::routes(Arc::clone(&manage), source))
         .merge(manage::routes(manage))
         .fallback(|| async {

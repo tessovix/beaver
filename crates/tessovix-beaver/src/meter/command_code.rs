@@ -87,6 +87,7 @@ impl CommandCodeFile {
             session,
             cwd: header.and_then(|h| h.cwd.clone()),
             body,
+            items: Vec::new(),
         })
     }
 }

@@ -152,6 +152,7 @@ impl Message {
             session: session.map_or_else(|| UNKNOWN.to_owned(), |s| clean_name(Some(s))),
             cwd: self.cwd.clone(),
             body,
+            items: Vec::new(),
         }
     }
 }

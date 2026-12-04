@@ -90,10 +90,11 @@ impl LogFormat {
         self == Self::DeepSeekHarness && path.extension().is_some_and(|e| e == "zstd")
     }
 
-    /// A parser for the lines of one file.
-    pub(super) fn parser(self) -> FileParser {
+    /// A parser for the lines of one file. With `trace`, a Claude Code entry has the events of
+    /// the cost breakdown.
+    pub(super) fn parser(self, trace: bool) -> FileParser {
         match self {
-            Self::ClaudeCode => FileParser::ClaudeCode,
+            Self::ClaudeCode => FileParser::ClaudeCode { trace },
             Self::Codex => FileParser::Codex(CodexFile::default()),
             Self::CommandCode => FileParser::CommandCode(CommandCodeFile::default()),
             Self::DeepSeekHarness => FileParser::DeepSeekHarness(DshFile::default()),
@@ -164,6 +165,11 @@ impl LogFormat {
         self != Self::ClaudeCode
     }
 
+    /// True if the logs give the events of the cost breakdown.
+    pub(super) fn has_breakdown(self) -> bool {
+        self == Self::ClaudeCode
+    }
+
     /// True if the agent can compress old logs that the meter does not read.
     pub(super) fn compresses_logs(self) -> bool {
         self == Self::Codex
@@ -173,7 +179,9 @@ impl LogFormat {
 /// Reads the lines of one file. Some formats keep state from line to line.
 #[derive(Debug)]
 pub(super) enum FileParser {
-    ClaudeCode,
+    ClaudeCode {
+        trace: bool,
+    },
     Codex(CodexFile),
     CommandCode(CommandCodeFile),
     DeepSeekHarness(DshFile),
@@ -185,7 +193,7 @@ impl FileParser {
     /// Reads one line. `None` is a line that the meter does not count.
     pub(super) fn parse_line(&mut self, line: &[u8]) -> Result<Option<Entry>, BadLine> {
         match self {
-            Self::ClaudeCode => parse_line(line),
+            Self::ClaudeCode { trace } => parse_line(line, *trace),
             Self::Codex(file) => file.parse_line(line),
             Self::CommandCode(file) => file.parse_line(line),
             Self::DeepSeekHarness(file) => file.parse_line(line),

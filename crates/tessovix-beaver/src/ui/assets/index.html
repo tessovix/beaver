@@ -14,6 +14,7 @@
     <nav class="views" aria-label="Views">
       <button type="button" data-view="overview" aria-current="page">Overview</button>
       <button type="button" data-view="money">Money</button>
+      <button type="button" data-view="breakdown">Breakdown</button>
       <button type="button" data-view="agents">Agents</button>
       <button type="button" data-view="providers">Providers</button>
       <button type="button" data-view="settings">Settings</button>
@@ -134,6 +135,38 @@
           <p id="money-english" class="hint"></p>
           <div class="scroll"><table id="money-scripts"></table></div>
         </section>
+      </div>
+    </div>
+
+    <div id="view-breakdown" hidden>
+      <h2>Breakdown</h2>
+      <p class="hint">The parts overlap: Beaver shows no total. Costs are estimates. Only the Claude
+        Code logs give all parts.</p>
+      <form id="breakdown-filter" class="filter">
+        <fieldset>
+          <legend>Period</legend>
+          <label><input type="radio" name="days" value="1"><span>1 day</span></label>
+          <label><input type="radio" name="days" value="7"><span>7 days</span></label>
+          <label><input type="radio" name="days" value="30" checked><span>30 days</span></label>
+          <label><input type="radio" name="days" value="90"><span>90 days</span></label>
+        </fieldset>
+      </form>
+      <p id="breakdown-status" class="message" role="status"></p>
+      <div id="breakdown-body" hidden>
+        <section>
+          <h3>Parts of the cost</h3>
+          <div class="scroll"><table id="breakdown-parts"></table></div>
+          <p id="breakdown-check" class="hint"></p>
+        </section>
+        <section>
+          <h3>Turns</h3>
+          <div class="scroll"><table id="breakdown-turns"></table></div>
+        </section>
+        <section>
+          <h3>Compaction</h3>
+          <p id="breakdown-compaction"></p>
+        </section>
+        <p id="breakdown-note" class="hint"></p>
       </div>
     </div>
 
@@ -287,5 +320,6 @@
   <script src="/catalog.js" defer></script>
   <script src="/rotation.js" defer></script>
   <script src="/money.js" defer></script>
+  <script src="/breakdown.js" defer></script>
 </body>
 </html>

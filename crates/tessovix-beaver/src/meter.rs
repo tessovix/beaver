@@ -3,6 +3,7 @@
 //! The output holds counts and names only. It holds no prompt text, no tool input or result
 //! text, no file path from the logs, and no working directory. The meter does not use the network.
 
+mod breakdown;
 mod codex;
 mod collect;
 mod command_code;
@@ -22,12 +23,16 @@ mod rows;
 mod source;
 mod summary;
 pub(crate) mod time;
+mod trace;
 
 #[cfg(test)]
 mod summary_tests;
 #[cfg(test)]
 mod tests;
 
+pub use breakdown::{
+    Breakdown, breakdown, to_json as breakdown_to_json, to_text as breakdown_to_text,
+};
 pub use collect::{Filter, Records};
 pub use files::scan;
 pub use format::LogFormat;
