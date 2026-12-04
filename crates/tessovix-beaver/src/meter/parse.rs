@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::quota::Quota;
 use super::time::parse_utc_ms;
+use super::trace::{self, COMPACT_BOUNDARY, Item};
 use crate::price::Seller;
 
 /// Longest session id, model name or tool name that the meter keeps.
@@ -108,6 +109,8 @@ pub(super) enum Body {
         request: Option<((String, String), Request)>,
         quota: Option<Quota>,
     },
+    /// A line that only the cost breakdown reads.
+    TraceOnly,
 }
 
 /// A line that the meter counts.
@@ -117,6 +120,8 @@ pub(super) struct Entry {
     pub(super) session: String,
     pub(super) cwd: Option<String>,
     pub(super) body: Body,
+    /// Events for the cost breakdown. Only a trace run gives them.
+    pub(super) items: Vec<Item>,
 }
 
 /// A line that is not JSON, or a counted type without a valid time.
@@ -135,10 +140,14 @@ struct RawLine {
     is_meta: Option<bool>,
     timestamp: Option<String>,
     cwd: Option<String>,
+    subtype: Option<String>,
+    compact_metadata: Option<Value>,
+    is_compact_summary: Option<bool>,
 }
 
-/// Reads one JSONL line. `None` is a line type that the meter does not count.
-pub(super) fn parse_line(line: &[u8]) -> Result<Option<Entry>, BadLine> {
+/// Reads one JSONL line. `None` is a line type that the meter does not count. With `trace`, the
+/// entry has the events of the cost breakdown.
+pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadLine> {
     // The parse error can quote the content of the line, so the meter drops it.
     let Ok(raw) = serde_json::from_slice::<RawLine>(line) else {
         return Err(BadLine);
@@ -146,6 +155,9 @@ pub(super) fn parse_line(line: &[u8]) -> Result<Option<Entry>, BadLine> {
     let assistant = match raw.kind.as_deref() {
         Some("assistant") => true,
         Some("user") => false,
+        Some("system") if trace && raw.subtype.as_deref() == Some(COMPACT_BOUNDARY) => {
+            return boundary(raw).map(Some);
+        }
         _ => return Ok(None),
     };
     let Some(ts_ms) = raw.timestamp.as_deref().and_then(parse_utc_ms) else {
@@ -154,18 +166,31 @@ pub(super) fn parse_line(line: &[u8]) -> Result<Option<Entry>, BadLine> {
     let session = clean_name(raw.session_id.as_deref());
     let message = raw.message.unwrap_or_default();
     let sidechain = raw.is_sidechain.unwrap_or(false);
+    let mut items = Vec::new();
     let body = if assistant {
         let request_id = raw.request_id.unwrap_or_default();
+        let request =
+            request(&message, &session, sidechain).map(|(id, data)| ((id, request_id), data));
+        if trace {
+            items.extend(request.iter().map(|(key, _)| Item::Request(key.clone())));
+            items.extend(trace::calls(&message));
+        }
         Body::Assistant {
-            request: request(&message, &session, sidechain)
-                .map(|(id, data)| ((id, request_id), data)),
+            request,
             tool_uses: tool_uses(&message),
         }
     } else {
         let content = message.get("content");
+        let prompt = !sidechain && !raw.is_meta.unwrap_or(false) && is_prompt(content);
+        if trace {
+            // The summary after a compaction is no prompt of the user.
+            if prompt && !raw.is_compact_summary.unwrap_or(false) {
+                items.push(Item::Prompt(trace::media_of(content)));
+            }
+            items.extend(trace::results(content));
+        }
         Body::User {
-            prompt: (!sidechain && !raw.is_meta.unwrap_or(false) && is_prompt(content))
-                .then_some(Prompt(None)),
+            prompt: prompt.then_some(Prompt(None)),
             results: tool_results(content),
         }
     };
@@ -174,7 +199,22 @@ pub(super) fn parse_line(line: &[u8]) -> Result<Option<Entry>, BadLine> {
         session,
         cwd: raw.cwd,
         body,
+        items,
     }))
+}
+
+/// The entry of a compaction line.
+fn boundary(raw: RawLine) -> Result<Entry, BadLine> {
+    let Some(ts_ms) = raw.timestamp.as_deref().and_then(parse_utc_ms) else {
+        return Err(BadLine);
+    };
+    Ok(Entry {
+        ts_ms,
+        session: clean_name(raw.session_id.as_deref()),
+        cwd: raw.cwd,
+        body: Body::TraceOnly,
+        items: vec![trace::compaction(raw.compact_metadata.as_ref())],
+    })
 }
 
 /// A name that is safe to print: no control characters, limited length.
@@ -226,11 +266,11 @@ pub(super) fn recorded_cost(value: Option<&Value>) -> Option<f64> {
         .filter(|cost| cost.is_finite() && *cost > 0.0)
 }
 
-fn blocks(content: Option<&Value>) -> impl Iterator<Item = &Value> {
+pub(super) fn blocks(content: Option<&Value>) -> impl Iterator<Item = &Value> {
     content.and_then(Value::as_array).into_iter().flatten()
 }
 
-fn is_type(block: &Value, kind: &str) -> bool {
+pub(super) fn is_type(block: &Value, kind: &str) -> bool {
     block.get("type").and_then(Value::as_str) == Some(kind)
 }
 

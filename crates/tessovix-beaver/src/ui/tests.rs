@@ -11,8 +11,8 @@ use super::guard::is_local_host;
 use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
-    AGENTS_JS, APP_CSS, APP_JS, CATALOG_JS, HEATMAP_JS, INDEX_HTML, MONEY_JS, Machine,
-    PROVIDERS_JS, RunInfo, SETTINGS_JS, parse_listen, router, shown_address,
+    AGENTS_JS, APP_CSS, APP_JS, BREAKDOWN_JS, CATALOG_JS, HEATMAP_JS, INDEX_HTML, MONEY_JS,
+    Machine, PROVIDERS_JS, RunInfo, SETTINGS_JS, parse_listen, router, shown_address,
 };
 use crate::container::Place;
 use crate::meter::Source;
@@ -170,6 +170,7 @@ async fn page_and_files_have_the_security_headers() {
         ("/app.css", "text/css"),
         ("/app.js", "text/javascript"),
         ("/heatmap.js", "text/javascript"),
+        ("/breakdown.js", "text/javascript"),
         ("/agents.js", "text/javascript"),
         ("/settings.js", "text/javascript"),
         ("/providers.js", "text/javascript"),
@@ -281,6 +282,7 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
         PROVIDERS_JS,
         CATALOG_JS,
         MONEY_JS,
+        BREAKDOWN_JS,
     ];
     for asset in assets {
         for forbidden in ["http://", "https://", "@import", "innerHTML"] {

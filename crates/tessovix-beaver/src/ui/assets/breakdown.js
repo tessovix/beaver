@@ -1,0 +1,97 @@
+// The Breakdown view: parts of the cost. The parts overlap, so this view shows no total.
+// Text goes in text nodes only.
+"use strict";
+
+const NOT_AVAILABLE = "not available";
+
+// A value that Beaver cannot know is null.
+const costText = (usd) => (usd === null ? "unknown" : money(usd));
+
+const breakdownStatus = (text) => (byId("breakdown-status").textContent = text);
+
+function partRows(detail) {
+  const media = detail.images_and_documents;
+  return [
+    ["Large reads (5,000 tokens or more)", count(detail.large_reads.count), count(detail.large_reads.tokens), costText(detail.large_reads.cost_usd)],
+    ["Repeated reads", count(detail.repeated_reads.count), count(detail.repeated_reads.tokens), costText(detail.repeated_reads.cost_usd)],
+    [
+      `Images and documents (${count(media.images)} images, ${count(media.documents)} documents)`,
+      count(media.images + media.documents),
+      count(media.tokens),
+      costText(media.cost_usd),
+    ],
+    ["Failure loop (requests)", count(detail.failure_loop.requests), "-", costText(detail.failure_loop.cost_usd)],
+  ];
+}
+
+function showParts(report) {
+  const headers = ["Part", "Count", "Estimated tokens", "Estimated cost"];
+  const detail = report.detail;
+  const rows = detail
+    ? partRows(detail)
+    : ["Large reads", "Repeated reads", "Images and documents"].map((name) => [name, NOT_AVAILABLE, "-", "-"]);
+  const loops = report.failure_loops === null ? NOT_AVAILABLE : count(report.failure_loops);
+  if (!detail) rows.push(["Failure loop cost", NOT_AVAILABLE, "-", "-"]);
+  rows.push(["Failure loops (3 failed results in a row)", loops, "-", "-"]);
+  table("breakdown-parts", headers, rows);
+  const check = detail?.estimate_check;
+  byId("breakdown-check").textContent = !detail
+    ? ""
+    : check
+      ? `Checked: the estimate is ${check.ratio.toFixed(2)} times the measured growth of the prompt (${count(check.pairs)} pairs of requests).`
+      : "Not checked: no measured growth of the prompt.";
+}
+
+function showTurns(report) {
+  const turns = report.detail?.turns;
+  byId("breakdown-turns").replaceChildren();
+  if (!turns) {
+    byId("breakdown-turns").append(element("caption", `Turns: ${NOT_AVAILABLE}`));
+    return;
+  }
+  table(
+    "breakdown-turns",
+    ["Turn length", "Turns", "Requests", "Cost"],
+    turns.map((row) => [row.length, count(row.turns), count(row.requests), costText(row.cost_usd)]),
+  );
+}
+
+function showCompaction(report) {
+  const compaction = report.detail?.compaction;
+  byId("breakdown-compaction").textContent = !compaction
+    ? `Compaction: ${NOT_AVAILABLE}`
+    : `Compactions: ${count(compaction.count)}. With token counts: ${count(compaction.measured)}. ` +
+      `Tokens before: ${count(compaction.tokens_before)}. Tokens after: ${count(compaction.tokens_after)}.`;
+}
+
+// The number of the newest request. An older reply does not change the page.
+let breakdownNewest = 0;
+
+async function loadBreakdown() {
+  if (!token) {
+    breakdownStatus(NO_TOKEN);
+    return;
+  }
+  const number = ++breakdownNewest;
+  const days = new FormData(byId("breakdown-filter")).get("days");
+  breakdownStatus("Reading the files…");
+  try {
+    const report = await api(`/api/breakdown?${new URLSearchParams({ days })}`);
+    if (number !== breakdownNewest) return;
+    showParts(report);
+    showTurns(report);
+    showCompaction(report);
+    const note = report.entry_cap_reached ? `WARNING: the entry limit was reached. ${report.note}` : report.note;
+    byId("breakdown-note").textContent = note;
+    byId("breakdown-body").hidden = false;
+    breakdownStatus("");
+  } catch (error) {
+    if (number !== breakdownNewest) return;
+    byId("breakdown-body").hidden = true;
+    breakdownStatus(`Cannot show the numbers: ${error.message}`);
+  }
+}
+
+byId("breakdown-filter").addEventListener("change", loadBreakdown);
+
+views.breakdown = loadBreakdown;

@@ -457,6 +457,7 @@ On Windows, `~` is the directory of `USERPROFILE`.
 | `--days N` | Count the last N days (default 30) |
 | `--project TEXT` | Count the lines whose working directory contains TEXT |
 | `--dir PATH` | Read only this log location |
+| `--breakdown` | Print the [cost breakdown](#cost-breakdown) instead of the report |
 | `--json` | Print JSON |
 
 These rules apply to all agents:
@@ -487,6 +488,30 @@ shows the 5 hours with the most requests.
 - The value is the cost. If no request has a cost, the value is the number of requests.
 - In JSON, `hours` has `start` (Unix seconds), `requests`, `tokens`, and `cost_usd` of each UTC
   hour.
+
+### Cost breakdown
+
+`beaver meter --breakdown` shows parts of the cost. The Breakdown view of the web page shows the
+same parts for a period in days. Only the Claude Code logs give all parts. For another agent,
+Beaver shows the failure loops and the user prompts, and "not available" for the other parts.
+
+| Part | Meaning |
+|---|---|
+| Large reads | Read results of 5,000 estimated tokens or more |
+| Repeated reads | A read of the same file and range in one transcript, with no edit of the file and no compaction between |
+| Images and documents | Image and document blocks in results and prompts |
+| Failure loop | Requests after the third failed tool result in a row, or a later one |
+| Turns | Requests between two user prompts, by turn length |
+| Compaction | Count of compactions, with the tokens before and after |
+
+- The parts overlap. Do not add them. Beaver shows no total.
+- The cost of a part is an estimate: its tokens at the cache write price one time, and at the
+  cache read price for each later request before the next compaction.
+- Beaver compares the token estimate of the results with the growth of the prompt between two
+  requests. It shows the ratio as "checked". If no pair gives a measured growth, it shows "not
+  checked".
+- The output has counts, tokens, and costs only. Beaver hashes each file path with a random salt
+  for each run. It does not print or save the hash.
 
 ### Saved hours
 
@@ -632,6 +657,7 @@ port) and `--no-open`.
 | View | Contents |
 |---|---|
 | Overview | Cost by token type, models, sessions, tools with errors, and activity by weekday and hour, from the Claude Code logs and the saved hours |
+| Breakdown | The [cost breakdown](#cost-breakdown) of the Claude Code logs for a period in days |
 | Agents | The state of each agent, with Connect and Remove buttons |
 | Providers | Your providers and [saved keys](#saved-keys), the selected providers, the Beaver key, and [suggested free providers](#suggested-free-providers) |
 | Settings | Both ports, local model, start at login, and the state of the proxy |
@@ -641,7 +667,7 @@ port) and `--no-open`.
 - If the old value or the new value changes after the preview, Beaver writes nothing. For
   example, the proxy port changed. Look at the change again.
 - The program prints the address of the page. The address ends with a token that is new for each
-  run. The Agents, Providers, and Settings views need that address.
+  run. The Breakdown, Agents, Providers, and Settings views need that address.
 - Stop the program with Ctrl-C. This also stops the proxy that `beaver` started.
 - If a Beaver proxy already runs on the port, `beaver` starts only the page.
 - If a different program uses the port, `beaver` stops with an error.

@@ -6,13 +6,14 @@ use std::io::{self, BufRead, Read};
 use super::format::{FileParser, LogFormat};
 use super::parse::{Body, Entry, Prompt, Request, ToolResult};
 use super::quota::Quotas;
+use super::trace::Trace;
 
 /// The meter skips a line that is longer than this.
 pub(super) const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 /// Most entries in each map of the records.
 pub(super) const ENTRY_CAP: usize = 2_000_000;
 /// This number of failed tool results in a row is a failure loop.
-const LOOP_FAILURES: u32 = 3;
+pub(super) const LOOP_FAILURES: u32 = 3;
 
 /// The lines that the meter counts.
 #[derive(Debug, Default)]
@@ -63,11 +64,18 @@ pub struct Records {
     pub(super) quotas: Quotas,
     /// The format of the logs.
     pub(super) format: LogFormat,
+    /// The events of the cost breakdown. Empty if the run is no trace run.
+    pub(super) trace: Trace,
     /// True if a map was full and the meter dropped an entry.
     pub(super) cap_reached: bool,
 }
 
 impl Records {
+    /// The request with this key, if it is in the records.
+    pub(super) fn request(&self, key: &(String, String)) -> Option<&Request> {
+        self.requests.get(key)
+    }
+
     /// The requests, each one time.
     pub(super) fn requests(&self) -> impl Iterator<Item = &Request> {
         self.requests.values()
@@ -101,7 +109,7 @@ impl Collector {
             filter,
             cap,
             records: Records::default(),
-            parser: LogFormat::default().parser(),
+            parser: LogFormat::default().parser(false),
             failures: 0,
         }
     }
@@ -109,6 +117,12 @@ impl Collector {
     /// Reads logs of this format. The default is Claude Code.
     pub(super) fn format(mut self, format: LogFormat) -> Self {
         self.records.format = format;
+        self
+    }
+
+    /// Keeps the events of each transcript for the cost breakdown.
+    pub(super) fn traced(mut self) -> Self {
+        self.records.trace.enabled = true;
         self
     }
 
@@ -133,7 +147,8 @@ impl Collector {
     /// Reads one session file. A read error ends the file and counts it as unreadable.
     pub(super) fn add_file(&mut self, reader: impl BufRead) {
         self.failures = 0;
-        self.parser = self.records.format.parser();
+        self.parser = self.records.format.parser(self.records.trace.enabled);
+        self.records.trace.start_context();
         match self.read_lines(reader) {
             Ok(()) => self.records.files_read += 1,
             Err(_) => self.unreadable_file(),
@@ -186,6 +201,9 @@ impl Collector {
     /// Counts one entry, if the filter keeps it.
     pub(super) fn add_entry(&mut self, entry: Entry) {
         let counted = self.filter.keeps(&entry);
+        if counted && !self.records.trace.add(entry.items, self.cap) {
+            self.records.cap_reached = true;
+        }
         match entry.body {
             Body::Assistant { request, tool_uses } => {
                 for (id, name) in tool_uses {
@@ -209,6 +227,7 @@ impl Collector {
                 }
             }
             Body::User { .. } => {}
+            Body::TraceOnly => {}
             Body::Usage { request, quota } => {
                 if let Some(quota) = quota {
                     self.records.quotas.add(entry.ts_ms, quota);

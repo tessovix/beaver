@@ -6,7 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::ValueEnum as _;
 
-use super::{Filter, LogFormat, Summary, history, hours, scan, summarize};
+use super::files::scan_with;
+use super::{Breakdown, Filter, LogFormat, Summary, breakdown, history, hours, scan, summarize};
 use crate::price::Prices;
 
 #[cfg(test)]
@@ -66,6 +67,19 @@ impl Source {
             history::add_to(&mut summary, file, agent, &scanned, since_ms);
         }
         Ok(summary)
+    }
+
+    /// Reads the logs and computes the cost breakdown of the last `days` days. It does not use
+    /// the saved hours.
+    ///
+    /// Fails if no directory can be read, or if the system clock is before 1970.
+    pub fn breakdown(&self, days: u32, project: Option<String>) -> io::Result<Breakdown> {
+        let filter = Filter {
+            since_ms: since_ms(days)?,
+            project,
+        };
+        let records = scan_with(&self.dirs, filter, self.format, true)?;
+        Ok(breakdown(&records, &self.prices))
     }
 }
 
