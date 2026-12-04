@@ -8,9 +8,11 @@ use serde::Deserialize;
 
 use crate::usage::Usage;
 
+mod derived;
 mod peak;
 mod seller;
 
+pub use derived::{RowCosts, row_costs};
 pub use seller::Seller;
 
 /// File name of the optional override table inside the data dir.

@@ -66,6 +66,19 @@ pub struct Row {
     pub cost_usd: Option<f64>,
     pub route: String,
     pub route_reason: String,
+    /// Cost with all prompt tokens at the input price. It can be above the cost: a cache write
+    /// costs more than the input price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncached_cost_usd: Option<f64>,
+    /// Cost at the list price of Claude or GPT, for a request to a provider with its own price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_cost_usd: Option<f64>,
+    /// Script of the newest user text. The row has the class only, no text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<Script>,
+    /// Characters that the script class counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_chars: Option<u64>,
 }
 
 /// Request features computed from the body alone.
@@ -85,6 +98,8 @@ pub struct Features {
     pub working_dir: Option<String>,
     /// Anthropic `metadata.user_id`.
     pub metadata_user_id: Option<String>,
+    /// Script class and character count of the newest user text. `None`: no text.
+    pub script: Option<(Script, u64)>,
     system_text: String,
     first_user_text: String,
 }
@@ -161,9 +176,11 @@ impl Features {
 }
 
 mod extract;
+mod script;
 mod writer;
 
 pub use extract::extract;
+pub use script::{SCAN_CAP, Scan, Script};
 pub use writer::spawn_writer;
 
 #[cfg(test)]

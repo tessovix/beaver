@@ -107,6 +107,7 @@ pub fn extract(api: Api, body: &Value) -> Features {
         }
         _ => {}
     }
+    f.script = msgs.and_then(super::script::of_messages);
     f.system_chars = f.system_text.chars().count() as u64;
     f.est_input_tokens = est / 4;
     f.working_dir = working_dir(&f.system_text);

@@ -10,6 +10,8 @@ pub(super) struct Totals {
     pub(super) requests: u64,
     pub(super) user_prompts: u64,
     pub(super) cost_usd: f64,
+    /// Requests that have no price and no recorded cost.
+    pub(super) unpriced_requests: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -112,6 +114,13 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) history_note: Option<&'static str>,
     pub(super) note: &'static str,
+}
+
+impl Summary {
+    /// The list value of the logs in USD, and the requests that have no price.
+    pub fn list_value(&self) -> (f64, u64) {
+        (self.totals.cost_usd, self.totals.unpriced_requests)
+    }
 }
 
 fn is_no_cost(usd: &f64) -> bool {

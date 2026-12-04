@@ -50,18 +50,22 @@ pub struct Machine {
     pub providers: Option<Store>,
     /// Where the provider catalog comes from.
     pub catalog: CatalogSource,
+    /// The data directory, with the profile and the delegation records. `None` if not known.
+    pub data_dir: Option<PathBuf>,
 }
 
 impl Machine {
     /// This machine at `place`, with the settings file at `settings_path`.
     pub fn system(settings_path: PathBuf, place: Place) -> Self {
         // The provider file is in the config directory, next to the settings file.
+        let data = data_dir();
         let providers = settings_path
             .parent()
-            .zip(data_dir())
-            .map(|(config, data)| Store::from_env(config, &data));
+            .zip(data.as_deref())
+            .map(|(config, data)| Store::from_env(config, data));
         Self {
             providers,
+            data_dir: data,
             catalog: CatalogSource::pinned(),
             settings_path,
             windows: cfg!(windows),
@@ -198,7 +202,11 @@ pub(super) async fn blocking<T: Send + 'static>(
         .map_err(|e| Failure::internal("the task stopped", &e))?
 }
 
-async fn require_token(State(state): State<Shared>, request: Request, next: Next) -> Response {
+pub(super) async fn require_token(
+    State(state): State<Shared>,
+    request: Request,
+    next: Next,
+) -> Response {
     let given = single(request.headers(), TOKEN_HEADER);
     if given.is_some_and(|given| state.token.matches(given.as_bytes())) {
         return next.run(request).await;

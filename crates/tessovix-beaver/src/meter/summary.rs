@@ -160,6 +160,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         requests: all.requests,
         user_prompts: records.prompts.values().sum(),
         cost_usd: all.total_usd(),
+        unpriced_requests: all.requests - all.priced,
     };
     Summary {
         token_types: token_types(&all, format.token_types()),

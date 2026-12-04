@@ -94,6 +94,8 @@ byId("settings").addEventListener("submit", async (event) => {
     port: Number(form.port.value),
     ui_port: Number(form.ui_port.value),
     local: url || model ? { url, model } : null,
+    // The Money view owns this value. The form keeps it as it is.
+    ...(saved ? { money: saved.money } : {}),
   };
   settingsStatus("Saving…");
   try {

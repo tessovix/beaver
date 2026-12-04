@@ -13,6 +13,7 @@
     <p>This page runs on this machine. The report stays on this machine.</p>
     <nav class="views" aria-label="Views">
       <button type="button" data-view="overview" aria-current="page">Overview</button>
+      <button type="button" data-view="money">Money</button>
       <button type="button" data-view="agents">Agents</button>
       <button type="button" data-view="providers">Providers</button>
       <button type="button" data-view="settings">Settings</button>
@@ -85,6 +86,55 @@
         <ul id="notes"></ul>
       </section>
     </div>
+    </div>
+
+    <div id="view-money" hidden>
+      <h2>Money</h2>
+      <p class="hint">Beaver shows each source by itself. It shows no total and no baseline: a value
+        that Beaver cannot know is "unknown".</p>
+      <form id="money-filter" class="filter">
+        <fieldset>
+          <legend>Period</legend>
+          <label><input type="radio" name="days" value="1"><span>1 day</span></label>
+          <label><input type="radio" name="days" value="7"><span>7 days</span></label>
+          <label><input type="radio" name="days" value="30" checked><span>30 days</span></label>
+          <label><input type="radio" name="days" value="90"><span>90 days</span></label>
+        </fieldset>
+      </form>
+      <p id="money-status" class="message" role="status"></p>
+      <div id="money-body" hidden>
+        <section>
+          <h3>Used</h3>
+          <p class="hint">The agent logs can include the requests of the proxy. Read each row by
+            itself.</p>
+          <div class="scroll"><table id="money-used"></table></div>
+        </section>
+        <section>
+          <h3>Saved</h3>
+          <div class="scroll"><table id="money-saved"></table></div>
+        </section>
+        <section>
+          <h3>Your values</h3>
+          <form id="money-settings" class="settings">
+            <label>Reference model for free and local models
+              <select name="reference_model"></select>
+            </label>
+            <label>Monthly fee of your subscription (USD)
+              <input type="number" name="monthly_fee_usd" min="0" max="100000" step="0.01">
+            </label>
+            <p class="hint">Keep the fee empty if you have no subscription.</p>
+            <div class="actions"><button type="submit" class="primary">Save</button></div>
+          </form>
+        </section>
+        <section id="money-scripts-section">
+          <h3>Cost by script</h3>
+          <p class="hint">Beaver counts the script of the newest user text of each request. It
+            counts all prompt tokens of the request, so the system prompt and the tools are in the
+            tokens. Beaver saves no text.</p>
+          <p id="money-english" class="hint"></p>
+          <div class="scroll"><table id="money-scripts"></table></div>
+        </section>
+      </div>
     </div>
 
     <div id="view-agents" hidden>
@@ -236,5 +286,6 @@
   <script src="/models.js" defer></script>
   <script src="/catalog.js" defer></script>
   <script src="/rotation.js" defer></script>
+  <script src="/money.js" defer></script>
 </body>
 </html>

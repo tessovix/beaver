@@ -1,3 +1,4 @@
+use super::script::of_messages;
 use super::writer::SeenSessions;
 use super::*;
 use serde_json::json;
@@ -142,4 +143,95 @@ fn seen_sessions_first_and_bounded() {
         s.first(&i.to_string());
     }
     assert!(s.0.len() <= SEEN_CAP);
+}
+
+fn of_text(text: &str) -> Option<(Script, u64)> {
+    let mut scan = Scan::default();
+    scan.push(text);
+    scan.finish()
+}
+
+#[test]
+fn script_classes() {
+    let cases = [
+        ("Please fix the failing test.", Script::Latin),
+        (
+            "Tôi muốn học tiếng Việt vì nó rất thú vị",
+            Script::Vietnamese,
+        ),
+        ("请修复这个失败的测试", Script::Cjk),
+        ("テストを直してください", Script::Cjk),
+        ("Исправь этот тест, пожалуйста", Script::Cyrillic),
+        ("أصلح هذا الاختبار", Script::Arabic),
+        ("इस परीक्षण को ठीक करें", Script::Devanagari),
+        ("Hello мир 你好 привет", Script::Mixed),
+        ("12345 !!! 😀", Script::Other),
+        ("שלום עולם", Script::Other),
+        // French has accents but no Vietnamese letter.
+        ("Où est la clé de l'été ?", Script::Latin),
+    ];
+    for (text, class) in cases {
+        let (found, chars) = of_text(text).unwrap();
+        assert_eq!(found, class, "{text}");
+        assert_eq!(chars, text.chars().count() as u64);
+    }
+}
+
+#[test]
+fn script_empty_text_has_no_class() {
+    assert_eq!(of_text(""), None);
+    assert_eq!(of_messages(&json!([])), None);
+    assert_eq!(of_messages(&json!(7)), None);
+}
+
+#[test]
+fn script_scan_stops_at_the_cap() {
+    let huge = "a".repeat(1_000_000);
+    assert_eq!(of_text(&huge), Some((Script::Latin, SCAN_CAP as u64)));
+    let wide = "你".repeat(1_000_000);
+    assert_eq!(of_text(&wide), Some((Script::Cjk, SCAN_CAP as u64)));
+    // The cap is for the whole request, not for each text.
+    let mut scan = Scan::default();
+    scan.push(&"a".repeat(SCAN_CAP - 1));
+    scan.push("bbbb");
+    assert_eq!(scan.finish().map(|(_, n)| n), Some(SCAN_CAP as u64));
+}
+
+#[test]
+fn script_uses_the_newest_user_text_and_skips_tool_results() {
+    let body = json!({
+        "model": "m",
+        "messages": [
+            {"role": "user", "content": "Исправь этот тест"},
+            {"role": "assistant", "content": [{"type": "text", "text": "你好你好你好你好"}]},
+            {"role": "user", "content": [{"type": "tool_result", "content": "你好你好"}]},
+            {"role": "user", "content": [{"type": "text", "text": "fix it"}]},
+        ]
+    });
+    let f = extract(Api::AnthropicMessages, &body);
+    // The Cyrillic turn is older, so its letters count after the newer English text.
+    assert_eq!(f.script, Some((Script::Mixed, 23)));
+    let only_new = json!({"model": "m", "messages": [{"role": "user", "content": "fix it"}]});
+    let f = extract(Api::AnthropicMessages, &only_new);
+    assert_eq!(f.script, Some((Script::Latin, 6)));
+    let plain = extract(Api::OpenaiResponses, &json!({"input": "привет"}));
+    assert_eq!(plain.script, Some((Script::Cyrillic, 6)));
+}
+
+#[test]
+fn row_with_old_fields_still_parses_and_new_fields_are_optional() {
+    let row = json!({
+        "ts": 1, "api": "openai_chat", "agent": "a", "model": "m", "stream": false,
+        "est_input_tokens": 1, "system_chars": 0, "message_count": 1, "user_turns": 1,
+        "tool_count": 0, "tool_result_count": 0, "has_image": false, "max_tokens": null,
+        "call_type": "main", "project": null, "session": "s", "turn_index": 1,
+        "first_in_session": true, "status": 200, "error": null, "ttft_ms": null,
+        "duration_ms": 1, "aborted": false, "input_tokens": null, "cache_read_tokens": null,
+        "cache_write_tokens": null, "output_tokens": null, "cost_usd": null,
+        "route": "frontier", "route_reason": "passthrough"
+    });
+    let parsed: Row = serde_json::from_value(row).unwrap();
+    assert!(parsed.script.is_none() && parsed.uncached_cost_usd.is_none());
+    let text = serde_json::to_string(&parsed).unwrap();
+    assert!(!text.contains("script") && !text.contains("list_cost_usd"));
 }

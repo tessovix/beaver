@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::post;
 use tessovix_beaver::price::Prices;
-use tessovix_beaver::profile::{Row, spawn_writer};
+use tessovix_beaver::profile::{Row, Script, spawn_writer};
 use tessovix_beaver::serve::{ServeConfig, router};
 use tokio::sync::{mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;
@@ -148,6 +148,10 @@ async fn sse_passes_through_with_one_row_and_auth_unchanged() {
     assert!(row.ttft_ms.is_some() && row.cost_usd.is_some());
     let raw = std::fs::read_to_string(&r.profile).unwrap();
     assert!(!raw.contains("sk-test-123") && !raw.contains("hello"));
+    // The row has the class and the count of the user text, and the cost with no cache.
+    assert_eq!(row.script, Some(Script::Latin));
+    assert_eq!(row.script_chars, Some(5));
+    assert!(row.uncached_cost_usd.is_some() && row.list_cost_usd.is_none());
 
     let seen = r.seen.0.lock().unwrap();
     assert_eq!(seen[0].get("x-api-key").unwrap(), "sk-test-123");

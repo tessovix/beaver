@@ -69,9 +69,9 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn new(source: Source) -> Self {
+    pub(super) fn new(source: Arc<Source>) -> Self {
         Self {
-            source: Arc::new(source),
+            source,
             last: Arc::default(),
         }
     }
