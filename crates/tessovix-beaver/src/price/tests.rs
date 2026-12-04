@@ -259,3 +259,56 @@ fn a_gpt_size_does_not_get_the_price_of_the_large_model() {
         Some(1.25)
     );
 }
+
+fn usage(input: u64, read: u64, write: u64, output: u64) -> Usage {
+    Usage {
+        input_tokens: Some(input),
+        cache_read_tokens: Some(read),
+        cache_write_tokens: Some(write),
+        output_tokens: Some(output),
+        error: None,
+    }
+}
+
+#[test]
+fn uncached_cost_puts_all_prompt_tokens_at_the_input_price() {
+    let price = Prices::default().lookup("claude-sonnet-4", None).unwrap();
+    let u = usage(1_000_000, 1_000_000, 1_000_000, 1_000_000);
+    let c = price.uncached_cost(&u, 0).unwrap();
+    assert!((c - (3.0 * 3.0 + 15.0)).abs() < 1e-9);
+    // A cache write costs more than the input price, so the result can be negative.
+    let write_only = usage(0, 0, 1_000_000, 0);
+    let saved = price.uncached_cost(&write_only, 0).unwrap() - price.cost(&write_only, 0).unwrap();
+    assert!(saved < 0.0);
+    assert_eq!(price.uncached_cost(&Usage::default(), 0), None);
+}
+
+#[test]
+fn row_costs_list_cost_rules() {
+    let prices = Prices::default();
+    let u = usage(1_000_000, 0, 0, 0);
+    let cheap = Price::flat([0.5, 0.0, 0.0, 1.0]);
+    let costs = row_costs(
+        &prices,
+        None,
+        Some(cheap),
+        "anthropic/Claude-Sonnet-4",
+        &u,
+        0,
+    );
+    assert_eq!(costs.cost, Some(0.5));
+    assert_eq!(costs.list, Some(3.0));
+    assert_eq!(costs.uncached, Some(0.5));
+    // Other model family: no list cost.
+    let other = row_costs(&prices, None, Some(cheap), "vendor/glm-5", &u, 0);
+    assert_eq!((other.cost, other.list), (Some(0.5), None));
+    // No provider price: the cost already is the list cost.
+    let direct = row_costs(&prices, None, None, "claude-sonnet-4", &u, 0);
+    assert_eq!((direct.cost, direct.list), (Some(3.0), None));
+    // A cost of 0 has no list cost.
+    let free = row_costs(&prices, None, Some(Price::flat([0.0; 4])), "gpt-5", &u, 0);
+    assert_eq!((free.cost, free.list), (Some(0.0), None));
+    // No usage: nothing.
+    let none = row_costs(&prices, None, Some(cheap), "gpt-5", &Usage::default(), 0);
+    assert_eq!(none, RowCosts::default());
+}

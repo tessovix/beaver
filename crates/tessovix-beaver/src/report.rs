@@ -204,6 +204,10 @@ mod tests {
             cost_usd: Some(cost),
             route: "frontier".into(),
             route_reason: "passthrough".into(),
+            uncached_cost_usd: None,
+            list_cost_usd: None,
+            script: None,
+            script_chars: None,
         }
     }
 

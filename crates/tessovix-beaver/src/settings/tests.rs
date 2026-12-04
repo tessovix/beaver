@@ -39,7 +39,7 @@ fn ports(port: u16, ui_port: u16) -> Settings {
     Settings {
         port,
         ui_port,
-        local: None,
+        ..Settings::default()
     }
 }
 
@@ -154,4 +154,45 @@ fn invalid_settings_are_not_saved() {
     let dir = TempDir::new();
     assert!(ports(80, 4001).save(&dir.file()).is_err());
     assert!(!dir.file().exists());
+}
+
+fn money(model: Option<&str>, fee: Option<f64>) -> Settings {
+    Settings {
+        money: MoneySettings {
+            reference_model: model.map(str::to_owned),
+            monthly_fee_usd: fee,
+        },
+        ..Settings::default()
+    }
+}
+
+#[test]
+fn the_money_values_have_limits() {
+    assert!(money(Some("sonnet-5"), Some(20.0)).validate().is_ok());
+    assert!(money(None, None).validate().is_ok());
+    assert!(money(Some("gpt-5"), Some(0.0)).validate().is_ok());
+    assert!(money(None, Some(MAX_MONTHLY_FEE_USD)).validate().is_ok());
+    let bad_model = money(Some("not-a-row"), None).validate().unwrap_err();
+    assert!(matches!(bad_model, SettingsError::ReferenceModel));
+    // The name must be a row of the table, not a text that contains one.
+    assert!(money(Some("claude-sonnet-5"), None).validate().is_err());
+    for fee in [-0.01, f64::NAN, f64::INFINITY, MAX_MONTHLY_FEE_USD + 1.0] {
+        let error = money(None, Some(fee)).validate().unwrap_err();
+        assert!(matches!(error, SettingsError::MonthlyFee), "{fee}");
+    }
+}
+
+#[test]
+fn money_may_be_absent_in_an_old_file() {
+    let dir = TempDir::new();
+    dir.write(r#"{"port": 5000}"#);
+    assert_eq!(
+        Settings::load(&dir.file()).unwrap().money,
+        MoneySettings::default()
+    );
+    dir.write(r#"{"port": 5000, "money": {"reference_model": "opus", "monthly_fee_usd": 5}}"#);
+    let money = Settings::load(&dir.file()).unwrap().money;
+    assert_eq!(money.monthly_fee_usd, Some(5.0));
+    dir.write(r#"{"port": 5000, "money": {"extra": 1}}"#);
+    assert!(Settings::load(&dir.file()).is_err());
 }

@@ -1,11 +1,11 @@
-//! The local web page of Beaver: the meter report, the agents, and the settings.
+//! The local web page of Beaver: the meter report, the money view, the agents, and the settings.
 //!
 //! The server listens on a loopback address only. In container mode, it can also listen on
 //! `0.0.0.0`: the container publishes the port on a loopback address of the host. Each request
 //! needs a local `Host` header, so that another web page cannot reach it with DNS rebinding. It
 //! sends no CORS header. A `POST` needs the origin of this page. The routes that read or change
-//! the setup, the providers, or the provider catalog need a token that is new for each run. The
-//! page and its files are in the program.
+//! the setup, the money numbers, the providers, or the provider catalog need a token that is new
+//! for each run. The page and its files are in the program.
 
 mod agents;
 mod api;
@@ -14,6 +14,7 @@ mod config;
 mod guard;
 mod manage;
 mod models;
+mod money;
 mod providers;
 mod token;
 
@@ -51,6 +52,7 @@ const PROVIDERS_JS: &str = include_str!("ui/assets/providers.js");
 const MODELS_JS: &str = include_str!("ui/assets/models.js");
 const CATALOG_JS: &str = include_str!("ui/assets/catalog.js");
 const ROTATION_JS: &str = include_str!("ui/assets/rotation.js");
+const MONEY_JS: &str = include_str!("ui/assets/money.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -122,6 +124,7 @@ fn parse_listen(listen: &str, container: bool) -> Result<SocketAddr> {
 
 fn router(source: Source, manage: Arc<Manage>) -> Router {
     let port = manage.ui_port;
+    let source = Arc::new(source);
     Router::new()
         .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
         .route(
@@ -136,8 +139,10 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/models.js", get(|| asset(SCRIPT, MODELS_JS)))
         .route("/catalog.js", get(|| asset(SCRIPT, CATALOG_JS)))
         .route("/rotation.js", get(|| asset(SCRIPT, ROTATION_JS)))
+        .route("/money.js", get(|| asset(SCRIPT, MONEY_JS)))
         .route("/api/summary", get(api::summary))
-        .with_state(api::State::new(source))
+        .with_state(api::State::new(Arc::clone(&source)))
+        .merge(money::routes(Arc::clone(&manage), source))
         .merge(manage::routes(manage))
         .fallback(|| async {
             error_response(StatusCode::NOT_FOUND, "not found", "not_found_error")

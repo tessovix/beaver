@@ -25,6 +25,11 @@ fn url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
+/// The money values of a new settings file.
+fn no_money() -> Value {
+    json!({"reference_model": null, "monthly_fee_usd": null})
+}
+
 /// The proxy part of a reply when no override applies.
 fn proxy(port: u16, state: &str, restart: bool) -> Value {
     json!({"url": url(port), "state": state, "restart_needed": restart, "override": null})
@@ -36,7 +41,7 @@ async fn get_shows_the_settings_and_a_stopped_proxy() {
     let view = ok(rig.get("/api/settings").await).await;
     assert_eq!(
         view["settings"],
-        json!({"port": rig.proxy_port, "ui_port": rig.port, "local": null})
+        json!({"port": rig.proxy_port, "ui_port": rig.port, "local": null, "money": no_money()})
     );
     assert_eq!(
         view["ui"],
@@ -53,7 +58,7 @@ async fn post_saves_the_settings() {
     let rig = Rig::start().await;
     let port = free_port().await;
     let local = json!({"url": "http://127.0.0.1:8081", "model": "m"});
-    let new = json!({"port": port, "ui_port": 5999, "local": local});
+    let new = json!({"port": port, "ui_port": 5999, "local": local, "money": no_money()});
     let view = ok(rig.post("/api/settings", &new).await).await;
     assert_eq!(view["settings"], new);
     // The page keeps its port until a restart.

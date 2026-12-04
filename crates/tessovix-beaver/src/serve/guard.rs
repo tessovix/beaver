@@ -13,7 +13,7 @@ use tokio_stream::Stream;
 
 use super::send::UpstreamStream;
 use super::{AppState, elapsed_ms, error_response, header_str, is_anthropic, now_ms};
-use crate::price::{Price, Seller};
+use crate::price::{Price, Seller, row_costs};
 use crate::profile::{Api, Features, Row, agent_from_ua};
 use crate::providers::Upstream;
 use crate::usage::UsageTap;
@@ -73,6 +73,10 @@ impl Guard {
             cost_usd: None,
             route: "frontier".to_owned(),
             route_reason: "passthrough".to_owned(),
+            uncached_cost_usd: None,
+            list_cost_usd: None,
+            script: f.script.map(|(script, _)| script),
+            script_chars: f.script.map(|(_, chars)| chars),
         };
         Self {
             tx: st.cfg.rows.clone(),
@@ -114,14 +118,15 @@ impl Drop for Guard {
         row.aborted = !self.finished;
         if let Some(tap) = self.tap.take() {
             let u = tap.finish();
-            row.cost_usd = if row.route == super::ROUTE_LOCAL {
-                Some(0.0)
-            } else if let Some(price) = self.listed {
-                price.cost(&u, row.ts)
+            if row.route == super::ROUTE_LOCAL {
+                row.cost_usd = Some(0.0);
             } else {
                 let prices = &self.st.cfg.prices;
-                prices.cost(&row.model, self.seller, &u, row.ts)
-            };
+                let costs = row_costs(prices, self.seller, self.listed, &row.model, &u, row.ts);
+                row.cost_usd = costs.cost;
+                row.uncached_cost_usd = costs.uncached;
+                row.list_cost_usd = costs.list;
+            }
             row.input_tokens = u.input_tokens;
             row.cache_read_tokens = u.cache_read_tokens;
             row.cache_write_tokens = u.cache_write_tokens;

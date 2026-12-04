@@ -112,7 +112,7 @@ impl Rig {
         let settings = Settings {
             port: proxy_port,
             ui_port: port,
-            local: None,
+            ..Settings::default()
         };
         settings.save(&path).unwrap();
         let login = Arc::new(Login::default());
@@ -136,6 +136,7 @@ impl Rig {
         let machine = Machine {
             providers: Some(providers),
             catalog,
+            data_dir: Some(home.0.join("data/beaver")),
             settings_path: path,
             windows: false,
             env: Box::new(move |name| match name {

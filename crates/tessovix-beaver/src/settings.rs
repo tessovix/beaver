@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::ports::MIN_PORT;
+use crate::price::Prices;
 use crate::serve::{LocalBackend, LocalBackendError};
 
 #[cfg(test)]
@@ -17,9 +18,11 @@ const DEFAULT_UI_PORT: u16 = 4001;
 const MAX_URL_CHARS: usize = 2048;
 const MAX_MODEL_CHARS: usize = 200;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// The upper bound of the monthly fee in USD.
+pub const MAX_MONTHLY_FEE_USD: f64 = 100_000.0;
 
 /// All settings of Beaver.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     /// Port of the proxy on `127.0.0.1`.
@@ -29,6 +32,19 @@ pub struct Settings {
     pub ui_port: u16,
     /// The local model of the user, if there is one.
     pub local: Option<LocalSettings>,
+    /// The values of the Money view.
+    #[serde(default)]
+    pub money: MoneySettings,
+}
+
+/// What the user gives to the Money view.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoneySettings {
+    /// A row of the price table. Free and local models get its price.
+    pub reference_model: Option<String>,
+    /// The monthly fee of the subscription of the user, in USD.
+    pub monthly_fee_usd: Option<f64>,
 }
 
 /// The engine of the user and the model name that goes to it.
@@ -72,6 +88,12 @@ pub enum SettingsError {
         "the local engine address (maximum 2048 characters) or model name (maximum 200) is too long"
     )]
     Length,
+    /// The reference model is not a row of the price table.
+    #[error("the reference model must be a row of the price table")]
+    ReferenceModel,
+    /// The monthly fee is not a number from 0 to the limit.
+    #[error("the monthly fee must be a number from 0 to 100000")]
+    MonthlyFee,
     /// The local model setting is not valid.
     #[error(transparent)]
     Local(#[from] LocalBackendError),
@@ -92,6 +114,7 @@ impl Default for Settings {
             port: DEFAULT_PORT,
             ui_port: DEFAULT_UI_PORT,
             local: None,
+            money: MoneySettings::default(),
         }
     }
 }
@@ -132,6 +155,7 @@ impl Settings {
         if self.port == self.ui_port {
             return Err(SettingsError::SamePort);
         }
+        self.money.validate()?;
         self.local_backend().map(|_| ())
     }
 
@@ -156,6 +180,24 @@ impl Settings {
             .map_err(|e| SettingsError::Write(io::Error::other(e)))?;
         text.push('\n');
         replace_file(path, text.as_bytes()).map_err(SettingsError::Write)
+    }
+}
+
+impl MoneySettings {
+    /// Checks the limits: the model is a row of the price table, and the fee is a finite number
+    /// from 0 to [`MAX_MONTHLY_FEE_USD`].
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        if let Some(model) = &self.reference_model
+            && !Prices::default().names().any(|name| name == model)
+        {
+            return Err(SettingsError::ReferenceModel);
+        }
+        match self.monthly_fee_usd {
+            Some(fee) if !(0.0..=MAX_MONTHLY_FEE_USD).contains(&fee) => {
+                Err(SettingsError::MonthlyFee)
+            }
+            _ => Ok(()),
+        }
     }
 }
 
