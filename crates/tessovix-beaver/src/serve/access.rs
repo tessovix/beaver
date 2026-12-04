@@ -168,7 +168,7 @@ pub(super) fn upstream<'a>(
             "No provider is selected for this API. Select one on the Providers page of Beaver."
         }
         Route::NoKey => {
-            "The selected provider has no enabled key. Add or enable a key on the Providers page \
+            "The selected provider has no usable key. Add a key or turn one on at the Providers page \
              of Beaver."
         }
         Route::Unreadable => "Beaver cannot read the saved key. See the Providers page of Beaver.",

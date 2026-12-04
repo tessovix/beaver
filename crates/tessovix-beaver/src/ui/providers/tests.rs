@@ -301,3 +301,46 @@ async fn the_page_shows_rotation_a_pause_and_a_key_that_beaver_turned_off() {
     let view = ok(rig.get("/api/providers").await).await;
     assert_eq!(view["providers"][0]["keys"][0]["off_reason"], reason);
 }
+
+#[test]
+fn a_pause_that_ended_does_not_show_at_the_time_of_the_read() {
+    use super::provider_view;
+    use crate::models::Cache;
+    use crate::providers::{MessagesAuth, Provider, SavedKey};
+    use crate::serve::Pause;
+    use std::collections::BTreeMap;
+
+    let key = SavedKey {
+        id: "k1".to_owned(),
+        name: "main".to_owned(),
+        last4: String::new(),
+        nonce: String::new(),
+        ciphertext: String::new(),
+        enabled: true,
+        free_only: false,
+        off_reason: None,
+    };
+    let provider = Provider {
+        id: "p1".to_owned(),
+        name: "Fake".to_owned(),
+        base_url: "https://api.example.com".to_owned(),
+        messages_auth: MessagesAuth::default(),
+        delegate: false,
+        rotate: true,
+        keys: vec![key],
+    };
+    let pauses = BTreeMap::from([(
+        "k1".to_owned(),
+        Pause {
+            until_ms: 1_000,
+            status: 429,
+        },
+    )]);
+    let shown = |now_ms| {
+        let view = provider_view(&provider, None, &Cache::default(), &pauses, now_ms);
+        view.keys[0].paused.is_some()
+    };
+    assert!(shown(999));
+    assert!(!shown(1_000));
+    assert!(!shown(5_000));
+}

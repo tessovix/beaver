@@ -58,7 +58,7 @@ pub enum DelegateError {
     #[error(transparent)]
     Models(#[from] ModelsError),
     /// The provider has no key that Beaver can use.
-    #[error("the provider has no enabled key that Beaver can read. See the Providers page")]
+    #[error("the provider has no usable key that Beaver can read. See the Providers page")]
     NoKey,
     /// Beaver cannot read each saved key, so it cannot search for them.
     #[error(

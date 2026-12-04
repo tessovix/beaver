@@ -9,9 +9,11 @@ use tokio::net::TcpListener;
 use crate::autostart;
 use crate::container::{NO_AUTOSTART, Place};
 use crate::meter::{self, Source};
+use crate::models::Cache;
 use crate::paths::{config_dir, data_dir};
 use crate::ports::{self, Override, PROXY_PORT_VAR, UI_PORT_VAR, effective, local_url};
 use crate::price::Prices;
+use crate::providers::Store;
 use crate::serve::{self, LocalBackend, LocalSource};
 use crate::settings::{Settings, settings_path};
 use crate::setup::{self, Agent};
@@ -65,6 +67,25 @@ fn setup_url(url: Option<String>) -> Result<String> {
 pub fn setup_agent(agent: Agent, url: Option<String>, remove: bool) -> Result<String> {
     let place = Place::detect()?;
     setup::run(agent, &setup_url(url)?, remove, &place)
+}
+
+/// `setup opencode --provider`: adds a saved provider to the opencode config, or removes the block
+/// that Beaver added.
+pub fn setup_provider(agent: Agent, id: &str, url: Option<String>, remove: bool) -> Result<String> {
+    if agent != Agent::Opencode {
+        bail!("--provider works only with opencode");
+    }
+    let place = Place::detect()?;
+    let (config, data) = config_dir().zip(data_dir()).ok_or_else(|| {
+        anyhow!("cannot find the config and data directories: set HOME (APPDATA on Windows)")
+    })?;
+    let store = Store::from_env(&config, &data);
+    let file = store
+        .read()
+        .context("cannot read the saved providers")?
+        .unwrap_or_default();
+    let lists = Cache::read(&store.models_path()).context("cannot read the model lists")?;
+    setup::run_provider(id, &setup_url(url)?, remove, &file, &lists, &place)
 }
 
 /// `autostart`: turns the start at login on or off. A container refuses it.

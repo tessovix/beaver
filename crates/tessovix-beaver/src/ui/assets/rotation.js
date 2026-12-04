@@ -10,7 +10,7 @@ const OFF_TEXT = {
 };
 
 function keyOrderText(provider) {
-  const first = "Beaver uses the first key that is on.";
+  const first = "Beaver uses the first usable key.";
   if (!provider.rotate) return first;
   return `${first} After a limit or a key error, it uses the next key with the same `
     + "\"Free only\" value.";
@@ -18,7 +18,8 @@ function keyOrderText(provider) {
 
 function keyStateNotes(key) {
   const notes = [];
-  if (key.paused) {
+  // The page can be older than the end of the pause.
+  if (key.paused && key.paused.until_ms > Date.now()) {
     const until = new Date(key.paused.until_ms).toLocaleString();
     notes.push(element("p", `Paused until ${until} (status ${key.paused.status})`, "flag"));
   }

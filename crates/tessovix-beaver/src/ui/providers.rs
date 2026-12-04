@@ -138,8 +138,8 @@ fn provider_view(
     }
 }
 
-/// The file and the master key on the disk. Blocking.
-pub(super) fn view(state: &Manage) -> Result<View, Failure> {
+/// The file and the master key on the disk, at the time `now_ms`. Blocking.
+pub(super) fn view_at(state: &Manage, now_ms: u64) -> Result<View, Failure> {
     let store = store(state)?;
     let (file, read_error) = match store.read() {
         Ok(file) => (file.unwrap_or_default(), None),
@@ -155,11 +155,10 @@ pub(super) fn view(state: &Manage) -> Result<View, Failure> {
     // A list that Beaver cannot read counts as no list.
     let lists = Cache::read(&store.models_path()).unwrap_or_default();
     let pauses = read_pauses(&store.key_state_path());
-    let now = now_ms();
     let providers = file
         .providers
         .iter()
-        .map(|provider| provider_view(provider, master.as_ref(), &lists, &pauses, now))
+        .map(|provider| provider_view(provider, master.as_ref(), &lists, &pauses, now_ms))
         .collect();
     Ok(View {
         providers,
@@ -170,6 +169,11 @@ pub(super) fn view(state: &Manage) -> Result<View, Failure> {
         path: store.path().display().to_string(),
         presets: &PRESETS,
     })
+}
+
+/// The state of the page now. A pause that ended does not show.
+pub(super) fn view(state: &Manage) -> Result<View, Failure> {
+    view_at(state, now_ms())
 }
 
 pub(super) async fn show(State(state): State<Shared>) -> Result<Json<View>, Failure> {

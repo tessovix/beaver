@@ -16,8 +16,8 @@ pub enum PlanError {
     /// A problem of the provider file or of the master key.
     #[error(transparent)]
     Providers(#[from] ProviderError),
-    /// The provider has no enabled key.
-    #[error("the provider has no enabled key")]
+    /// The provider has no usable key.
+    #[error("the provider has no usable key")]
     NoKey,
     /// The master key does not open the first enabled key.
     #[error("Beaver cannot read the saved key")]

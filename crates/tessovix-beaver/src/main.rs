@@ -102,6 +102,10 @@ enum Cmd {
         /// of the settings).
         #[arg(long)]
         url: Option<String>,
+        /// With `opencode`: add this saved provider to the opencode config. With `--remove`, remove
+        /// the block that Beaver added.
+        #[arg(long, value_name = "PROVIDER_ID")]
+        provider: Option<String>,
     },
     /// Start or stop `beaver serve` at login.
     Autostart {
@@ -143,7 +147,12 @@ async fn main() -> Result<()> {
             local_url,
             local_model,
         } => app::serve(listen, profile, local_url, local_model).await,
-        Cmd::Setup { agent, remove, url } => setup_cmd(agent, remove, url),
+        Cmd::Setup {
+            agent,
+            remove,
+            url,
+            provider,
+        } => setup_cmd(agent, remove, url, provider),
         Cmd::Autostart { action } => autostart_cmd(action),
         Cmd::Report {
             profile,
@@ -237,8 +246,17 @@ fn meter_cmd(source: meter::Source, days: u32, project: Option<String>, json: bo
     Ok(())
 }
 
-fn setup_cmd(agent: Agent, remove: bool, url: Option<String>) -> Result<()> {
-    println!("{}", app::setup_agent(agent, url, remove)?);
+fn setup_cmd(
+    agent: Agent,
+    remove: bool,
+    url: Option<String>,
+    provider: Option<String>,
+) -> Result<()> {
+    let message = match provider {
+        Some(id) => app::setup_provider(agent, &id, url, remove)?,
+        None => app::setup_agent(agent, url, remove)?,
+    };
+    println!("{message}");
     Ok(())
 }
 
