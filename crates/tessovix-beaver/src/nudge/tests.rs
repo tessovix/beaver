@@ -267,18 +267,25 @@ fn a_cut_first_line_does_not_count() {
     assert_eq!(last_in(part, true), None);
 }
 
+/// A path that is absolute on each system (a path with no drive is not absolute on Windows), as JSON.
+fn absolute_path_json() -> String {
+    let path = std::env::temp_dir().join("y.jsonl");
+    serde_json::to_string(&path.to_string_lossy().to_string()).unwrap()
+}
+
 #[test]
 fn the_input_ignores_the_prompt_and_checks_the_fields() {
-    let ok = r#"{"session_id":"abc","transcript_path":"/x/y.jsonl","prompt":"p"}"#;
+    let path = absolute_path_json();
+    let ok = format!(r#"{{"session_id":"abc","transcript_path":{path},"prompt":"p"}}"#);
     let got = read_input(ok.as_bytes()).unwrap();
     assert_eq!(got.session_id, "abc");
     for bad in [
-        r#"{"transcript_path":"/x/y.jsonl"}"#,
-        r#"{"session_id":"","transcript_path":"/x/y.jsonl"}"#,
-        r#"{"session_id":"a\nb","transcript_path":"/x/y.jsonl"}"#,
-        r#"{"session_id":"abc","transcript_path":"relative.jsonl"}"#,
-        "not json",
-        "",
+        format!(r#"{{"transcript_path":{path}}}"#),
+        format!(r#"{{"session_id":"","transcript_path":{path}}}"#),
+        format!(r#"{{"session_id":"a\nb","transcript_path":{path}}}"#),
+        r#"{"session_id":"abc","transcript_path":"relative.jsonl"}"#.to_owned(),
+        "not json".to_owned(),
+        String::new(),
     ] {
         assert_eq!(read_input(bad.as_bytes()), None, "{bad}");
     }
@@ -286,8 +293,9 @@ fn the_input_ignores_the_prompt_and_checks_the_fields() {
 
 #[test]
 fn the_input_is_cut_at_1_mib() {
+    let path = absolute_path_json();
     let long = format!(
-        r#"{{"prompt":"{}","session_id":"abc","transcript_path":"/x/y.jsonl"}}"#,
+        r#"{{"prompt":"{}","session_id":"abc","transcript_path":{path}}}"#,
         "a".repeat(2 * 1024 * 1024)
     );
     assert_eq!(read_input(long.as_bytes()), None);
