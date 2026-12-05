@@ -19,6 +19,7 @@ pub mod report;
 pub mod serve;
 pub mod settings;
 pub mod setup;
+pub mod telemetry;
 pub mod ui;
 pub mod update;
 pub mod usage;

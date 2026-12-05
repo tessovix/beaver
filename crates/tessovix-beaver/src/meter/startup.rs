@@ -29,7 +29,9 @@ mod configured;
 mod unused;
 
 pub(super) use configured::read_file;
-pub use configured::{beaver_plugin_enabled, home_dir};
+pub use configured::{
+    beaver_plugin_enabled, configured_server_count, enabled_plugin_count, home_dir,
+};
 pub(super) use unused::UnusedMcp;
 
 /// Advice that the logs prove: it holds no number.

@@ -384,6 +384,16 @@
           <span>Start the Beaver proxy at login</span></label>
         <p id="autostart-note" class="hint"></p>
 
+        <h3>Usage report</h3>
+        <label class="toggle"><input type="checkbox" id="telemetry-on">
+          <span>Share anonymous usage numbers</span></label>
+        <p class="hint">Beaver can share anonymous usage numbers: counts and ranges of requests,
+          tokens, and built-in tools, with no prompt, no path, no id, and no name that you
+          chose.</p>
+        <p id="telemetry-state" class="hint"></p>
+        <div class="actions"><button type="button" id="telemetry-show">Show the next report</button></div>
+        <pre id="telemetry-payload" hidden></pre>
+
         <h3>Proxy</h3>
         <p id="proxy-state"></p>
         <p id="page-state"></p>

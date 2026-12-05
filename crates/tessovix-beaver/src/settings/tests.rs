@@ -210,3 +210,32 @@ fn the_automatic_update_is_on_unless_the_file_says_off() {
     dir.write(r#"{"port": 5000, "update": {"extra": 1}}"#);
     assert!(Settings::load(&dir.file()).is_err());
 }
+
+#[test]
+fn the_telemetry_part_is_on_by_default_and_rejects_unknown_keys() {
+    let dir = TempDir::new();
+    assert!(Settings::default().telemetry.enabled);
+    assert!(!Settings::default().telemetry.notice_shown);
+    dir.write(r#"{"port": 5000}"#);
+    assert!(Settings::load(&dir.file()).unwrap().telemetry.enabled);
+    dir.write(r#"{"port": 5000, "telemetry": {"enabled": false}}"#);
+    let loaded = Settings::load(&dir.file()).unwrap();
+    assert!(!loaded.telemetry.enabled && !loaded.telemetry.notice_shown);
+    dir.write(r#"{"port": 5000, "telemetry": {"install_id": "x"}}"#);
+    assert!(matches!(
+        Settings::read(&dir.file()),
+        Err(SettingsError::Parse { .. })
+    ));
+    dir.write(r#"{"port": 5000, "telemetry": {"enabled": "yes"}}"#);
+    assert!(Settings::read(&dir.file()).is_err());
+}
+
+#[test]
+fn the_telemetry_part_survives_a_save() {
+    let dir = TempDir::new();
+    let mut settings = Settings::default();
+    settings.telemetry.enabled = false;
+    settings.telemetry.notice_shown = true;
+    settings.save(&dir.file()).unwrap();
+    assert_eq!(Settings::load(&dir.file()).unwrap(), settings);
+}

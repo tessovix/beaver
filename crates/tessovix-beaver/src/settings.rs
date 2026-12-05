@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::ports::MIN_PORT;
 use crate::price::Prices;
 use crate::serve::{LocalBackend, LocalBackendError};
+use crate::telemetry::TelemetrySettings;
 
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,9 @@ pub struct Settings {
     /// The update of Beaver.
     #[serde(default)]
     pub update: UpdateSettings,
+    /// The usage report.
+    #[serde(default)]
+    pub telemetry: TelemetrySettings,
 }
 
 /// How Beaver updates itself.
@@ -140,6 +144,7 @@ impl Default for Settings {
             local: None,
             money: MoneySettings::default(),
             update: UpdateSettings::default(),
+            telemetry: TelemetrySettings::default(),
         }
     }
 }

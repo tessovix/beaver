@@ -1,4 +1,4 @@
-// The view of the settings: the ports, the local model, and the start at login.
+// The view of the settings: the ports, the local model, the start at login, and the usage report.
 "use strict";
 
 const PROXY_TEXT = {
@@ -51,6 +51,7 @@ function showSettings(view) {
   fillForm(view.settings);
   byId("settings-path").textContent = `File: ${view.path}`;
   showAutostart(view.autostart, view.container);
+  byId("telemetry-on").checked = view.settings.telemetry?.enabled === true;
   const { proxy, ui } = view;
   showOverride("port-note", proxy.override, new URL(proxy.url).port);
   showOverride("ui-port-note", ui.override, ui.port);
@@ -94,9 +95,11 @@ byId("settings").addEventListener("submit", async (event) => {
     port: Number(form.port.value),
     ui_port: Number(form.ui_port.value),
     local: url || model ? { url, model } : null,
-    // The Money view owns `money`, and the update setting has no field here. The form keeps
-    // both as they are.
-    ...(saved ? { money: saved.money, update: saved.update } : {}),
+    // The Money view owns `money`, and the update and usage report settings have no field in
+    // this form. The form keeps them as they are.
+    ...(saved
+      ? { money: saved.money, update: saved.update, telemetry: saved.telemetry }
+      : {}),
   };
   settingsStatus("Saving…");
   try {
@@ -129,7 +132,42 @@ byId("autostart").addEventListener("change", async (event) => {
   }
 });
 
+byId("telemetry-on").addEventListener("change", async (event) => {
+  const box = event.target;
+  const enabled = box.checked;
+  if (!saved) {
+    box.checked = !enabled;
+    return;
+  }
+  box.disabled = true;
+  try {
+    const telemetry = { ...saved.telemetry, enabled };
+    showSettings(await api("/api/settings", { ...saved, telemetry }));
+    settingsStatus(enabled ? "The usage report is on." : "The usage report is off.");
+  } catch (error) {
+    settingsStatus(`Not changed: ${error.message}`);
+    box.checked = !enabled;
+  }
+  box.disabled = false;
+});
+
+// Shows the next report. Only textContent sets the text: the report is data, not markup.
+byId("telemetry-show").addEventListener("click", async () => {
+  const state = byId("telemetry-state");
+  const out = byId("telemetry-payload");
+  try {
+    const report = await api("/api/telemetry");
+    state.textContent = `${report.enabled ? "On" : "Off"}: ${report.reason}. ${report.send_note}`;
+    out.textContent = JSON.stringify(report.payload, null, 2);
+    out.hidden = false;
+  } catch (error) {
+    state.textContent = `Cannot show the report: ${error.message}`;
+    out.hidden = true;
+  }
+});
+
 views.settings = () => {
   settingsStatus("");
+  byId("telemetry-payload").hidden = true;
   loadSettings();
 };

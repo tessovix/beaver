@@ -113,6 +113,21 @@ pub fn beaver_plugin_enabled(home: &Path) -> bool {
     plugin_enabled(home, &read_file)
 }
 
+/// The number of enabled plugins in `.claude/settings.json` under `home`. The code counts keys
+/// and keeps no name.
+pub fn enabled_plugin_count(home: &Path) -> u64 {
+    let Some(bytes) = read_file(&home.join(".claude/settings.json")) else {
+        return 0;
+    };
+    let plugins: EnabledPlugins = parse(&bytes);
+    plugins.enabled.values().filter(|on| **on).count() as u64
+}
+
+/// The number of configured MCP servers under `home`. The code keeps no name.
+pub fn configured_server_count(home: &Path) -> u64 {
+    configured_servers(home, &read_file).len() as u64
+}
+
 /// The configured server names under `home`.
 pub(in crate::meter) fn configured_servers(home: &Path, read: Reader) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
