@@ -117,6 +117,9 @@ pub struct Summary {
     /// Beaver cannot read or write the saved hours file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) history_note: Option<&'static str>,
+    /// The first request of each session. `None` if no session counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) startup: Option<super::startup::Startup>,
     pub(super) note: &'static str,
 }
 

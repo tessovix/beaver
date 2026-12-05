@@ -172,6 +172,30 @@ function sources(report) {
   );
 }
 
+// The first request of each session. The block stays hidden when the report has no startup.
+function startup(report) {
+  const s = report.startup;
+  byId("startup").hidden = !s;
+  if (!s) return;
+  table(
+    "startup-table",
+    ["Measure", "Value"],
+    [
+      ["Sessions (skipped)", `${count(s.sessions)} (${count(s.skipped_sessions)})`],
+      ["Prompt tokens, 10th percentile", count(s.p10_tokens)],
+      ["Prompt tokens, median", count(s.median_tokens)],
+      ["Prompt tokens, 90th percentile", count(s.p90_tokens)],
+      ["Prompt tokens, largest", count(s.max_tokens)],
+      ["Cost of the first requests", money(s.startup_cost_usd)],
+      ["Prefix read again (estimate)", money(s.prefix_reread_usd_estimate)],
+      ...(s.share_of_cost === undefined
+        ? []
+        : [["Share of the total cost (estimate)", percent(s.share_of_cost)]]),
+    ],
+  );
+  byId("startup-note").textContent = s.note;
+}
+
 function sessions(report) {
   table(
     "sessions",
@@ -249,7 +273,7 @@ function notes(report, project) {
 
 // `project` is the filter of the report.
 function render(report, project) {
-  for (const part of [tiles, tokenTypes, models, sources, sessions, tools, heatmap, notes]) {
+  for (const part of [tiles, tokenTypes, models, startup, sources, sessions, tools, heatmap, notes]) {
     part(report, project);
   }
 }
