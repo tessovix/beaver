@@ -1,4 +1,4 @@
-//! The sender of the usage report. It is inert while `ENDPOINT` is `None`: no request is built.
+//! The sender of the usage report. It is inert if `ENDPOINT` is `None`: no request is built.
 //!
 //! One report for each ISO week at most, one attempt for each start, no retry. The transport is
 //! injected, so tests need no network.

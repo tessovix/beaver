@@ -32,7 +32,10 @@ async fn the_route_shows_the_next_payload_and_that_nobody_answered() {
     assert_eq!(body["enabled"], false);
     assert_eq!(body["answer"], "unset");
     assert_eq!(body["question_due"], true);
-    assert_eq!(body["send_note"], "Nothing is sent: no server is set.");
+    assert_eq!(
+        body["send_note"],
+        "The next report goes to beaver-report.tessovix.com, only after you answer yes."
+    );
     assert_eq!(body["payload"]["agent"], "claude-code");
     assert!(body["summary"].as_str().unwrap().contains("anonymous"));
 }
