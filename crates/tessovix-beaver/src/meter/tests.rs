@@ -276,3 +276,59 @@ fn names_from_the_logs_lose_control_characters() {
         Some("bad[2Jmodel")
     );
 }
+
+/// One file with one line of request `m1`: the session, the time, the output tokens, and whether
+/// the line is in a subagent file.
+fn copy_file(session: &str, time: &str, output: u64, subagent: bool) -> String {
+    let mut line = assistant(session, "m1", "claude-sonnet-5-5", usage(10, output));
+    line["timestamp"] = json!(time);
+    line["isSidechain"] = json!(subagent);
+    jsonl(&[line])
+}
+
+/// The kept request of two files, read in both orders. Both orders must give the same request.
+fn kept_in_both_orders(a: &str, b: &str) -> (String, bool, u64) {
+    let kept = |files: [&str; 2]| {
+        let records = collect_with(Filter::default(), ENTRY_CAP, &files);
+        let all: Vec<_> = records.requests().collect();
+        assert_eq!(all.len(), 1);
+        (all[0].session.clone(), all[0].subagent, all[0].ts_ms)
+    };
+    let (first, second) = (kept([a, b]), kept([b, a]));
+    assert_eq!(first, second, "the order of the files changed the result");
+    (first.0, first.1, first.2)
+}
+
+#[test]
+fn a_main_line_beats_its_copy_in_a_subagent_file_in_any_order() {
+    // Same request, same output. The subagent file holds a copy of the main line.
+    let main = copy_file("s1", "2026-11-16T15:13:46Z", 5, false);
+    let copy = copy_file("s1", "2026-11-16T15:13:46Z", 5, true);
+    assert!(!kept_in_both_orders(&main, &copy).1);
+}
+
+#[test]
+fn more_output_wins_before_the_main_line_rule() {
+    // The subagent copy is a later, larger line of the same message: it has more output.
+    let main = copy_file("s1", "2026-11-16T15:13:46Z", 5, false);
+    let larger = copy_file("s1", "2026-11-16T15:13:46Z", 9, true);
+    assert!(kept_in_both_orders(&main, &larger).1);
+}
+
+#[test]
+fn the_earliest_time_wins_before_the_session_id() {
+    // The copy has the lower session id "a" but a later time. The original of session "b" wins.
+    let original = copy_file("b", "2026-11-16T15:13:46Z", 5, false);
+    let copy = copy_file("a", "2026-11-16T15:14:46Z", 5, false);
+    let (session, _, ts_ms) = kept_in_both_orders(&original, &copy);
+    assert_eq!(session, "b");
+    // 2026-11-16 15:13:46 UTC in ms (20773 days * 86400 + 15*3600 + 13*60 + 46, checked with date).
+    assert_eq!(ts_ms, 1_794_842_026_000);
+}
+
+#[test]
+fn on_the_same_time_the_lower_session_id_wins() {
+    let x = copy_file("x", "2026-11-16T15:13:46Z", 5, false);
+    let y = copy_file("y", "2026-11-16T15:13:46Z", 5, false);
+    assert_eq!(kept_in_both_orders(&x, &y).0, "x");
+}
