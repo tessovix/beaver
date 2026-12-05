@@ -147,6 +147,12 @@ function showKpi(summary, moneyReport, providers) {
   );
 }
 
+// A new key must not stay in the hidden Home DOM when the user opens another view.
+function forgetHomeKey() {
+  homeKeyShown = null;
+  byId("home-rows").replaceChildren();
+}
+
 // The number of the newest load. An older reply does not change the page.
 let homeNewest = 0;
 

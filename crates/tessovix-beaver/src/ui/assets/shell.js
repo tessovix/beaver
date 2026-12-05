@@ -14,7 +14,7 @@ const COPY_FAILED = "Copy is not possible here. Select the text and copy it.";
 // The tab of the Usage view that is open.
 let usageTab = "overview";
 
-// A Copy button with its own message. Use it for text that is not secret.
+// A Copy button with its own message. The text goes to the clipboard only on a click.
 function copyControl(text, what) {
   const wrap = element("span", undefined, "copy");
   const notice = element("span", undefined, "hint");
@@ -73,6 +73,7 @@ function showView(name) {
     else button.removeAttribute("aria-current");
   }
   setMenu(false);
+  if (name !== "home") forgetHomeKey();
   if (name === "usage") showTab(usageTab);
   else views[name]?.();
   showProxyFoot();
