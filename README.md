@@ -343,7 +343,7 @@ flowchart LR
 | `beaver-models` | The models of the providers with delegation on: free mark, price for 1M tokens, age of the list. Options: `provider`, `query`, `free`, `limit` (default 40, maximum 200) |
 | `beaver-delegate` | Send `task` to `model`. Options: `provider` (necessary if more than one provider allows delegation), `files`, `max_output_tokens` (default 8000, maximum 32000) |
 | `beaver-result` | Record `passed` (true or false) for the `id` of a delegated task |
-| `beaver-stats` | Read the numbers of `beaver meter` and the delegation numbers of `beaver report`, as compact JSON. Option: `days` (1 to 90, default 30). Read only. It needs no provider, and works with delegation off. The output has counts, USD, model names, and tool names. It has no prompt, path, or session id. The delegation numbers cover all time |
+| `beaver-stats` | Read the numbers of `beaver meter` and the delegation numbers of `beaver report`, as compact JSON. Options: `days` (1 to 90, default 30) and `compare_since` (a date; adds the before and after check). Read only. It needs no provider, and works with delegation off. The output has counts, USD, model names, and tool names. It has no prompt, path, or session id. The delegation numbers cover all time |
 
 These rules apply to `beaver-delegate`:
 
@@ -461,6 +461,26 @@ beaver meter --agent opencode --days 7
 | Command Code | `command-code` | `~/.commandcode/projects` | A `projects` directory |
 
 On Windows, `~` is the directory of `USERPROFILE`.
+
+### Cache cost and a before and after check
+
+The report of `beaver meter` shows two estimates in USD for Claude Code. **Carry cost** is what the
+result of each tool costs while it stays in the context. **Cold restarts** are the pauses of more
+than 5 minutes after which the cache is rewritten. Both are upper bounds from your own logs.
+
+`beaver meter compare --since YYYY-MM-DD` tells you if a change lowered your cost. It compares
+the sessions before and after that date, on one model, in USD for each prompt. It shows the change
+of tokens next to the change of USD, because fewer tokens do not always mean less money.
+
+```bash
+beaver meter compare --since 2026-12-01
+beaver meter --agent claude-code compare --since 2026-12-01 --json
+```
+
+- The answer is `lower`, `higher`, `no clear change`, or `not enough data` (fewer than 15 sessions
+  on a side).
+- The output has the confounders: the model mix, the session length, and the startup size.
+- Beaver shows a difference, not a cause. It reads local logs only.
 
 | Option | Meaning |
 |---|---|

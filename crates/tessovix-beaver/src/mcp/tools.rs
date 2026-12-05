@@ -75,8 +75,13 @@ pub(super) fn definitions() -> Value {
             STATS,
             "Read the numbers of Beaver: cost, cache, startup, unused MCP servers, subagent \
              shadow, and delegation. Use them to suggest how to lower token use.",
-            json!({"days": {"type": "integer", "minimum": 1, "maximum": 90,
-                "description": "Default 30"}}),
+            json!({
+                "days": {"type": "integer", "minimum": 1, "maximum": 90,
+                    "description": "Default 30"},
+                "compare_since": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "description": "Date YYYY-MM-DD (UTC). Adds a block that compares the cost \
+                        per prompt of the sessions before and after it, in USD and in tokens"},
+            }),
             &[],
         ),
     ])
@@ -124,17 +129,17 @@ pub(super) async fn call(
             let Verdict { id, passed } = arguments(value)?;
             blocking(move || delegate::verdict(&context, &id, passed)).await
         }
-        STATS => return stats(&context, stats::days_of(value)?).await,
+        STATS => return stats(&context, stats::call_of(value)?).await,
         _ => return Err("unknown tool".to_owned()),
     };
     outcome.map_err(|e| e.to_string())
 }
 
 /// Runs `beaver-stats` off the async loop. It needs no provider and no delegation switch.
-async fn stats(context: &Context, days: u32) -> Result<String, String> {
+async fn stats(context: &Context, call: stats::Call) -> Result<String, String> {
     let records = context.records.clone();
     let source = stats_source(&records);
-    let work = move || stats::stats(&source, &records, days);
+    let work = move || stats::stats(&source, &records, call.days, call.compare_since.as_deref());
     let done = tokio::task::spawn_blocking(work).await;
     done.map_err(|_| "Beaver cannot read its numbers".to_owned())?
 }

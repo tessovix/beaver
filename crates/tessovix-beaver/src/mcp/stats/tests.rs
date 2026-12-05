@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::{Source, days_of, stats};
+use super::{Source, call_of, stats};
 use crate::meter::time::format_utc;
 use crate::price::Prices;
 
@@ -54,7 +54,7 @@ fn source(tmp: &TempDir) -> Source {
 fn a_valid_call_gives_the_numbers_and_no_path_or_session_id() {
     let tmp = TempDir::new();
     // No delegation records: delegation is off.
-    let text = stats(&source(&tmp), &tmp.0.join("delegations.jsonl"), 7).unwrap();
+    let text = stats(&source(&tmp), &tmp.0.join("delegations.jsonl"), 7, None).unwrap();
     let got: Value = serde_json::from_str(&text).unwrap();
     for key in [
         "days",
@@ -80,11 +80,15 @@ fn a_valid_call_gives_the_numbers_and_no_path_or_session_id() {
 fn a_read_error_gives_a_text_with_no_path() {
     let tmp = TempDir::new();
     let missing = Source::new(vec![tmp.0.join("SECRET-PATH-MARKER")], Prices::default());
-    let error = stats(&missing, &tmp.0.join("delegations.jsonl"), 7).unwrap_err();
+    let error = stats(&missing, &tmp.0.join("delegations.jsonl"), 7, None).unwrap_err();
     assert!(
         !error.contains("SECRET-PATH") && !error.contains("beaver-stats-"),
         "{error}"
     );
+}
+
+fn days_of(value: Value) -> Result<u32, String> {
+    call_of(value).map(|call| call.days)
 }
 
 #[test]
@@ -115,7 +119,7 @@ fn a_name_with_a_control_character_or_over_100_chars_is_dropped() {
         "tools": [{"name": "Read"}, {"name": "a\u{1b}b"}],
         "unused_mcp": {"servers": ["ok", "no\tpe"], "note": "n"},
     });
-    let text = super::compose(&summary, 7, &crate::delegate::Summary::default());
+    let text = super::compose(&summary, 7, &crate::delegate::Summary::default(), None);
     let got: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(got["models"], json!([{"model": "good"}]));
     assert_eq!(got["tools"], json!([{"name": "Read"}]));
@@ -127,7 +131,7 @@ fn the_lists_have_a_cap() {
     let models: Vec<_> = (0..20).map(|n| json!({"model": format!("m{n}")})).collect();
     let tools: Vec<_> = (0..30).map(|n| json!({"name": format!("t{n}")})).collect();
     let summary = json!({"models": models, "tools": tools});
-    let text = super::compose(&summary, 7, &crate::delegate::Summary::default());
+    let text = super::compose(&summary, 7, &crate::delegate::Summary::default(), None);
     let got: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(got["models"].as_array().unwrap().len(), 10);
     assert_eq!(got["tools"].as_array().unwrap().len(), 15);
@@ -159,7 +163,7 @@ fn the_carry_cost_and_the_idle_gaps_are_in_the_output() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("s.jsonl"), lines.join("\n")).unwrap();
     let source = Source::new(vec![dir], Prices::default());
-    let text = stats(&source, &tmp.0.join("delegations.jsonl"), 7).unwrap();
+    let text = stats(&source, &tmp.0.join("delegations.jsonl"), 7, None).unwrap();
     let got: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(got["carry"]["rows"][0]["name"], "Bash");
     assert_eq!(got["idle_gaps"]["bands"][0]["restarts"], 1);
@@ -167,4 +171,50 @@ fn the_carry_cost_and_the_idle_gaps_are_in_the_output() {
         assert!(!text.contains(secret), "{secret}: {text}");
     }
     assert!(text.len() < 6 * 1024);
+}
+
+fn today() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    format_utc(now)[..10].to_owned()
+}
+
+#[test]
+fn compare_since_adds_the_compare_block_with_no_path_or_session_id() {
+    let tmp = TempDir::new();
+    let records = tmp.0.join("delegations.jsonl");
+    let without = stats(&source(&tmp), &records, 7, None).unwrap();
+    assert!(!without.contains("\"compare\""));
+    let text = stats(&source(&tmp), &records, 7, Some(&today())).unwrap();
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(got["compare"]["verdict"], "not enough data");
+    assert_eq!(got["compare"]["since"], today());
+    assert!(
+        got["compare"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("not a cause")
+    );
+    for secret in [FAKE_PATH, FAKE_SESSION, "SECRET-PATH", "SESSION-5d1e"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+}
+
+#[test]
+fn a_bad_compare_date_gives_a_clear_error() {
+    let tmp = TempDir::new();
+    let records = tmp.0.join("delegations.jsonl");
+    for bad in ["2026-13-45", "yesterday", "2099-01-01", "2001-01-01"] {
+        let error = stats(&source(&tmp), &records, 7, Some(bad)).unwrap_err();
+        assert!(
+            error.starts_with("the arguments are not correct"),
+            "{error}"
+        );
+        assert!(!error.contains("SECRET-PATH"), "{error}");
+    }
+    let call = call_of(json!({"compare_since": "2026-11-10"})).unwrap();
+    assert_eq!(call.compare_since.as_deref(), Some("2026-11-10"));
+    assert!(call_of(json!({"compare_since": 5})).is_err());
 }

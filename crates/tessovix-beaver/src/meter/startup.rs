@@ -148,7 +148,7 @@ fn cache_read_price(prices: &Prices, request: &Request) -> Option<f64> {
 }
 
 /// The value at the nearest rank of `percent` in a sorted, not empty list.
-fn nearest_rank(sorted: &[u64], percent: usize) -> u64 {
+pub(super) fn nearest_rank(sorted: &[u64], percent: usize) -> u64 {
     let rank = (percent * sorted.len()).div_ceil(100).max(1);
     sorted[rank - 1]
 }

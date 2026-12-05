@@ -86,6 +86,8 @@ enum Cmd {
         /// Print JSON.
         #[arg(long)]
         json: bool,
+        #[command(subcommand)]
+        action: Option<MeterAction>,
     },
     /// Open the local web page without the proxy.
     Ui {
@@ -129,6 +131,19 @@ enum Cmd {
     Telemetry {
         #[arg(value_enum)]
         action: TelemetryAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum MeterAction {
+    /// Check, in USD and in tokens, if a change lowered the cost: sessions before and after a date.
+    Compare {
+        /// First day of the "after" sessions, as YYYY-MM-DD (00:00 UTC).
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        since: String,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -207,7 +222,14 @@ async fn run() -> Result<()> {
             dir,
             breakdown,
             json,
-        } => meter_cmd(meter_source(agent, dir)?, days, project, breakdown, json),
+            action,
+        } => {
+            let source = meter_source(agent, dir)?;
+            match action {
+                Some(MeterAction::Compare { since, json }) => compare_cmd(&source, &since, json),
+                None => meter_cmd(source, days, project, breakdown, json),
+            }
+        }
         Cmd::Ui { listen, no_open } => app::page(listen, !no_open).await,
         Cmd::Update { check } => {
             println!("{}", update::command(check).await?);
@@ -296,6 +318,16 @@ fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter:
         Some(home) => source.with_mcp_home(home),
         None => source,
     })
+}
+
+fn compare_cmd(source: &meter::Source, since: &str, json: bool) -> Result<()> {
+    let compare = source.compare(since)?;
+    if json {
+        println!("{}", meter::compare_to_json(&compare)?);
+    } else {
+        print!("{}", meter::compare_to_text(&compare));
+    }
+    Ok(())
 }
 
 fn meter_cmd(
