@@ -1,5 +1,5 @@
 //! `beaver` command line. With no command, it runs the proxy and the web page. The commands are
-//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update` and `mcp`.
+//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update`, `mcp` and `telemetry`.
 
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
@@ -125,6 +125,23 @@ enum Cmd {
     },
     /// Run the MCP server of delegation on standard input and output.
     Mcp,
+    /// Show, or turn on or off, the anonymous usage report.
+    Telemetry {
+        #[arg(value_enum)]
+        action: TelemetryAction,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum TelemetryAction {
+    /// Print the next report in full.
+    Show,
+    /// Say if the report is on, and why.
+    Status,
+    /// Turn the report on in the settings.
+    On,
+    /// Turn the report off in the settings.
+    Off,
 }
 
 fn port_parser() -> clap::builder::RangedI64ValueParser<u16> {
@@ -197,6 +214,19 @@ async fn run() -> Result<()> {
             Ok(())
         }
         Cmd::Mcp => mcp_cmd().await,
+        Cmd::Telemetry { action } => {
+            println!("{}", telemetry_cmd(action)?);
+            Ok(())
+        }
+    }
+}
+
+fn telemetry_cmd(action: TelemetryAction) -> Result<String> {
+    match action {
+        TelemetryAction::Show => app::telemetry::show(),
+        TelemetryAction::Status => app::telemetry::status(),
+        TelemetryAction::On => app::telemetry::set(true),
+        TelemetryAction::Off => app::telemetry::set(false),
     }
 }
 

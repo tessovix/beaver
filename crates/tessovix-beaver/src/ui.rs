@@ -17,6 +17,7 @@ mod manage;
 mod models;
 mod money;
 mod providers;
+mod telemetry;
 mod token;
 
 #[cfg(test)]
@@ -162,7 +163,8 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(Arc::clone(&source)))
         .merge(breakdown::routes(Arc::clone(&manage), Arc::clone(&source)))
-        .merge(money::routes(Arc::clone(&manage), source))
+        .merge(money::routes(Arc::clone(&manage), Arc::clone(&source)))
+        .merge(telemetry::routes(Arc::clone(&manage), source))
         .merge(manage::routes(manage))
         .fallback(|| async {
             error_response(StatusCode::NOT_FOUND, "not found", "not_found_error")

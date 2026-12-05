@@ -1,4 +1,4 @@
-// The view of the settings: the ports, the local model, and the start at login.
+// The view of the settings: the ports, the local model, the start at login, and the usage report.
 "use strict";
 
 const PROXY_TEXT = {
@@ -94,9 +94,11 @@ byId("settings").addEventListener("submit", async (event) => {
     port: Number(form.port.value),
     ui_port: Number(form.ui_port.value),
     local: url || model ? { url, model } : null,
-    // The Money view owns `money`, and the update setting has no field here. The form keeps
-    // both as they are.
-    ...(saved ? { money: saved.money, update: saved.update } : {}),
+    // The Money view owns `money`, and the update and usage report settings have no field in
+    // this form. The form keeps them as they are.
+    ...(saved
+      ? { money: saved.money, update: saved.update, telemetry: saved.telemetry }
+      : {}),
   };
   settingsStatus("Saving…");
   try {
@@ -129,7 +131,55 @@ byId("autostart").addEventListener("change", async (event) => {
   }
 });
 
+// The state of the usage report: not asked yet, on, or off.
+async function showTelemetryAnswer() {
+  const line = byId("telemetry-answer");
+  try {
+    const report = await api("/api/telemetry");
+    const state = report.question_due ? "Not asked yet" : report.enabled ? "On" : "Off";
+    line.textContent = `${state}: ${report.reason}.`;
+  } catch (error) {
+    line.textContent = `Cannot show the state: ${error.message}`;
+  }
+}
+
+async function answerTelemetry(answer) {
+  const buttons = ["telemetry-yes", "telemetry-no"].map(byId);
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    await api("/api/telemetry", { answer });
+    // The form keeps the telemetry part of the settings: read it again so that a save
+    // does not write the old answer.
+    await loadSettings();
+    await showTelemetryAnswer();
+    settingsStatus(answer === "yes" ? "You answered yes." : "You answered no.");
+  } catch (error) {
+    settingsStatus(`Not changed: ${error.message}`);
+  }
+  buttons.forEach((button) => (button.disabled = false));
+}
+
+byId("telemetry-yes").addEventListener("click", () => answerTelemetry("yes"));
+byId("telemetry-no").addEventListener("click", () => answerTelemetry("no"));
+
+// Shows the next report. Only textContent sets the text: the report is data, not markup.
+byId("telemetry-show").addEventListener("click", async () => {
+  const state = byId("telemetry-state");
+  const out = byId("telemetry-payload");
+  try {
+    const report = await api("/api/telemetry");
+    state.textContent = `${report.enabled ? "On" : "Off"}: ${report.reason}. ${report.send_note}`;
+    out.textContent = JSON.stringify(report.payload, null, 2);
+    out.hidden = false;
+  } catch (error) {
+    state.textContent = `Cannot show the report: ${error.message}`;
+    out.hidden = true;
+  }
+});
+
 views.settings = () => {
   settingsStatus("");
+  byId("telemetry-payload").hidden = true;
   loadSettings();
+  if (token) showTelemetryAnswer();
 };
