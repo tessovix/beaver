@@ -35,6 +35,30 @@ pub struct Settings {
     /// The values of the Money view.
     #[serde(default)]
     pub money: MoneySettings,
+    /// The update of Beaver.
+    #[serde(default)]
+    pub update: UpdateSettings,
+}
+
+/// How Beaver updates itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSettings {
+    /// True: Beaver checks for a newer release once each day, and installs it.
+    #[serde(default = "default_auto_update")]
+    pub auto: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            auto: default_auto_update(),
+        }
+    }
+}
+
+fn default_auto_update() -> bool {
+    true
 }
 
 /// What the user gives to the Money view.
@@ -115,6 +139,7 @@ impl Default for Settings {
             ui_port: DEFAULT_UI_PORT,
             local: None,
             money: MoneySettings::default(),
+            update: UpdateSettings::default(),
         }
     }
 }

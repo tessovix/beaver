@@ -1,6 +1,8 @@
-# Builds the Beaver release archives: a Linux musl tar.gz and a Windows msvc zip, each with a
-# .sha256 file. A tag `vX.Y.Z` also makes a GitHub release. The installers on the product site
-# download these archive names.
+# Builds the Beaver release files: a Linux musl tar.gz and a Windows msvc zip, each with a
+# .sha256 file. The Linux build also gives the raw program, its .sha256 file, and `version.txt`,
+# which `beaver update` downloads. `beaver update` installs only a higher version, so a tag must
+# match the version in `Cargo.toml`: the first step of the build checks it. A tag `vX.Y.Z` also makes the latest GitHub release. The installers
+# on the product site download the archive names.
 name: Release Beaver
 
 on:
@@ -30,6 +32,15 @@ jobs:
       RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check that the tag is the version of Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+            echo "The tag $GITHUB_REF_NAME is not the version $VERSION of Cargo.toml" >&2
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -45,6 +56,11 @@ jobs:
           tar czf "out/$NAME" -C "target/${{ matrix.target }}/release" beaver
           (cd out && sha256sum "$NAME" > "$NAME.sha256")
           cat "out/$NAME.sha256"
+          RAW="beaver-${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/beaver" "out/$RAW"
+          (cd out && sha256sum "$RAW" > "$RAW.sha256")
+          cat "out/$RAW.sha256"
+          echo "${GITHUB_REF_NAME#v}" > out/version.txt
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -73,4 +89,4 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Beaver $GITHUB_REF_NAME"
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --latest --notes "Beaver $GITHUB_REF_NAME"

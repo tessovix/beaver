@@ -196,3 +196,17 @@ fn money_may_be_absent_in_an_old_file() {
     dir.write(r#"{"port": 5000, "money": {"extra": 1}}"#);
     assert!(Settings::load(&dir.file()).is_err());
 }
+
+#[test]
+fn the_automatic_update_is_on_unless_the_file_says_off() {
+    let dir = TempDir::new();
+    assert!(Settings::default().update.auto);
+    dir.write(r#"{"port": 5000}"#);
+    assert!(Settings::load(&dir.file()).unwrap().update.auto);
+    dir.write(r#"{"port": 5000, "update": {}}"#);
+    assert!(Settings::load(&dir.file()).unwrap().update.auto);
+    dir.write(r#"{"port": 5000, "update": {"auto": false}}"#);
+    assert!(!Settings::load(&dir.file()).unwrap().update.auto);
+    dir.write(r#"{"port": 5000, "update": {"extra": 1}}"#);
+    assert!(Settings::load(&dir.file()).is_err());
+}

@@ -20,6 +20,7 @@ cargo build --release -p tessovix-beaver
 | `beaver serve` | Local proxy that records one row for each request, with no content |
 | `beaver setup claude-code\|codex\|opencode` | Point an agent at the proxy; `--remove` undoes it. `beaver setup opencode --provider ID` adds a [saved provider](#opencode-with-a-saved-provider) |
 | `beaver autostart on\|off` | Start `beaver serve` at login |
+| `beaver update [--check]` | Install the newest release, or only check for it. Beaver also does this by itself, at most one time each day |
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
 
@@ -30,6 +31,12 @@ provider that you use, with your own key. You can save that key in Beaver
 Beaver also asks `api.freellmapi.co` for a list of free models when you open the Providers view,
 at most one time each day. The request has no key and none of your data
 ([Suggested free providers](#suggested-free-providers)).
+
+## Update
+
+When you run `beaver`, `beaver ui`, or `beaver serve` on Linux, Beaver checks `beaver.tessovix.com` for a newer release, at most one time each day. The request has no identifier and none of your data. Beaver downloads the new program, checks its SHA-256 digest, keeps the old one as `beaver.old`, and replaces itself. Run Beaver again to use the new version. No background service runs.
+
+To turn this off, set `BEAVER_NO_UPDATE=1`, or set `update.auto` to `false` in the settings file. `beaver update` still works by hand. Beaver does not update itself in a container, in a read only folder, or when it runs from a `target` folder of a build.
 
 ## Proxy
 
