@@ -1,11 +1,13 @@
 use std::io::{self, Cursor, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::check::{check_due, is_due, read_state};
 use super::digest::hash_reader;
 use super::http::{DEFAULT_BASE, base_url};
 use super::install::remove_stale_temps;
-use super::skip::{developer_build, effective_uid, mode_is_shared};
+#[cfg(unix)]
+use super::skip::mode_is_shared;
+use super::skip::{developer_build, effective_uid};
 use super::*;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -345,6 +347,7 @@ fn the_skip_rules_have_a_reason() {
     assert!(SkipReason::Root.blocks_command());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_directory_that_each_user_writes_needs_the_sticky_bit() {
     assert!(!mode_is_shared(0o755));
@@ -475,9 +478,11 @@ fn a_deadline_in_the_past_stops_the_install() {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
 #[test]
 fn the_new_program_gets_the_mode_of_the_old_program() {
     use std::os::unix::fs::PermissionsExt as _;
+    use std::path::Path;
     let dir = TempDir::new();
     let exe = dir.exe();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -525,6 +530,7 @@ fn old_temporary_files_are_removed_and_links_are_not_followed() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(path("keep"), path(".beaver-update-link.tmp")).unwrap();
     remove_stale_temps(&dir.0, now);
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut want = vec![".beaver-update-new.tmp", "keep", "other.tmp"];
     #[cfg(unix)]
     want.insert(0, ".beaver-update-link.tmp");

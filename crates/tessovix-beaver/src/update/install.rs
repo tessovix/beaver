@@ -16,6 +16,7 @@ use super::digest::{
 pub const MAX_BINARY_BYTES: u64 = 64 * 1024 * 1024;
 const ELF_MAGIC: [u8; 4] = [0x7f, b'E', b'L', b'F'];
 const CHUNK_BYTES: usize = 64 * 1024;
+#[cfg(unix)]
 const PROGRAM_MODE: u32 = 0o755;
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 const TEMP_PREFIX: &str = ".beaver-update-";

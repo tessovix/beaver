@@ -4,7 +4,9 @@ use std::fmt;
 use std::path::Path;
 
 const STATUS_FILE: &str = "/proc/self/status";
+#[cfg(unix)]
 const OTHERS_WRITE: u32 = 0o002;
+#[cfg(unix)]
 const STICKY: u32 = 0o1000;
 
 /// Why Beaver does not update itself.
@@ -108,6 +110,7 @@ pub fn skip_reason(facts: &Facts) -> Option<SkipReason> {
 }
 
 /// True if each user can write a directory with this mode, and the mode has no sticky bit.
+#[cfg(unix)]
 pub(super) fn mode_is_shared(mode: u32) -> bool {
     mode & OTHERS_WRITE != 0 && mode & STICKY == 0
 }
