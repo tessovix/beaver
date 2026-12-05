@@ -1,5 +1,6 @@
-//! Self-update. Beaver compares the SHA-256 of the running program with the digest of the newest
-//! release, and replaces itself when they differ. The update runs only when the user runs Beaver.
+//! Self-update. Beaver reads a manifest of the newest release and the Ed25519 signature of it.
+//! After the signature and the version are good, it downloads the program, checks its SHA-256
+//! against the manifest, and replaces itself. The update runs only when the user runs Beaver.
 
 use std::io;
 
@@ -13,14 +14,18 @@ mod check;
 mod digest;
 mod http;
 mod install;
+mod key;
+mod manifest;
 mod skip;
 #[cfg(test)]
 mod tests;
 
 pub use check::spawn_auto;
-pub use digest::{Asset, Version, asset_for, parse_digest, parse_version};
+pub use digest::{Asset, Version, asset_for, parse_version};
 pub use http::{DEFAULT_BASE, HttpFetch};
 pub use install::{Fetch, MAX_BINARY_BYTES, Outcome, install, newest, update};
+pub use key::{UPDATE_PUBLIC_KEY_HEX, trusted_key};
+pub use manifest::{Manifest, verify_manifest};
 pub use skip::{Facts, SkipReason, skip_reason};
 
 /// The variable that replaces the download base URL, for tests.
@@ -49,12 +54,18 @@ pub enum UpdateError {
         #[source]
         source: io::Error,
     },
-    /// The digest file has the wrong format or the wrong name.
-    #[error("the digest file of the release is not valid")]
-    BadDigest,
-    /// The version file of the release is not `X.Y.Z`.
-    #[error("the version file of the release is not valid")]
+    /// The signature of the manifest is not valid: Beaver changes nothing.
+    #[error("the signature of the release is not valid: nothing changed")]
+    BadSignature,
+    /// The manifest has the wrong format, or is too large.
+    #[error("the manifest of the release is not valid")]
+    BadManifest,
+    /// A version is not `X.Y.Z`.
+    #[error("a version is not valid")]
     BadVersion,
+    /// The key for the check cannot be read.
+    #[error("the public key for the update is not valid")]
+    BadKey,
     /// The download is larger than the limit.
     #[error("the download is larger than the limit of 64 MiB")]
     TooLarge,
@@ -62,7 +73,7 @@ pub enum UpdateError {
     #[error("the download is not a Linux program")]
     NotElf,
     /// The SHA-256 of the download is not the digest of the release.
-    #[error("the download does not match the digest of the release: nothing changed")]
+    #[error("the download does not match the signed SHA-256: nothing changed")]
     Mismatch,
     /// Beaver cannot read its own file.
     #[error("cannot read the running program")]
@@ -101,12 +112,13 @@ pub async fn command(check_only: bool) -> Result<String, UpdateError> {
         let deadline = Instant::now() + http::TOTAL_TIMEOUT;
         let fetch = HttpFetch::new(base.as_deref(), handle, deadline)?;
         let local = local_version()?;
+        let key = key::key_from_env(base.as_deref())?;
         let message = match check_only {
-            true => match newest(&exe, &fetch, asset, local)? {
+            true => match newest(&exe, &fetch, asset, local, &key)? {
                 Some(_) => Outcome::Available,
                 None => Outcome::UpToDate,
             },
-            false => update(&exe, &fetch, asset, local, deadline)?,
+            false => update(&exe, &fetch, asset, local, &key, deadline)?,
         }
         .message();
         Ok(match reason {

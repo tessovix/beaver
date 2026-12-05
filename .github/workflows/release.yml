@@ -1,8 +1,10 @@
 # Builds the Beaver release files: a Linux musl tar.gz and a Windows msvc zip, each with a
-# .sha256 file. The Linux build also gives the raw program, its .sha256 file, and `version.txt`,
-# which `beaver update` downloads. `beaver update` installs only a higher version, so a tag must
-# match the version in `Cargo.toml`: the first step of the build checks it. A tag `vX.Y.Z` also makes the latest GitHub release. The installers
-# on the product site download the archive names.
+# .sha256 file. The Linux build also gives the raw program and its .sha256 file. On a tag, it also
+# gives `update.manifest` and `update.manifest.sig`: an Ed25519 signature, made with the secret
+# `BEAVER_UPDATE_SIGNING_KEY`, that `beaver update` checks. `beaver update` installs only a higher
+# version, so a tag must match the version in `Cargo.toml`: the first step of the build checks it.
+# A tag `vX.Y.Z` also makes the latest GitHub release. The installers on the product site download
+# the archive names.
 name: Release Beaver
 
 on:
@@ -11,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -37,6 +39,11 @@ jobs:
         shell: bash
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          # The updater reads only X.Y.Z. A tag such as v1.2.3-rc1 would break each update check.
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "The version $VERSION must be X.Y.Z" >&2
+            exit 1
+          fi
           if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
             echo "The tag $GITHUB_REF_NAME is not the version $VERSION of Cargo.toml" >&2
             exit 1
@@ -60,7 +67,40 @@ jobs:
           cp "target/${{ matrix.target }}/release/beaver" "out/$RAW"
           (cd out && sha256sum "$RAW" > "$RAW.sha256")
           cat "out/$RAW.sha256"
-          echo "${GITHUB_REF_NAME#v}" > out/version.txt
+      - name: Sign the update manifest (Linux)
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.BEAVER_UPDATE_SIGNING_KEY }}
+        run: |
+          # WARNING: never print the key, and never use `set -x` here.
+          set -eu
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "The secret BEAVER_UPDATE_SIGNING_KEY is empty" >&2
+            exit 1
+          fi
+          RAW="beaver-${{ matrix.target }}"
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          KEYFILE="$WORK/key.pem"
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$KEYFILE")
+          # The public key of the secret must be the key that is in the program.
+          openssl pkey -in "$KEYFILE" -pubout -outform DER | tail -c 32 | xxd -p -c 64 > "$WORK/pub.hex"
+          PINNED="$(sed -n 's/^ *"\([0-9a-f]\{64\}\)";$/\1/p' crates/tessovix-beaver/src/update/key.rs)"
+          if [ -z "$PINNED" ] || [ "$(cat "$WORK/pub.hex")" != "$PINNED" ]; then
+            echo "The public key of the secret differs from update/key.rs" >&2
+            exit 1
+          fi
+          SHA="$(sha256sum "out/$RAW" | cut -d' ' -f1)"
+          printf 'beaver-update-manifest-v1\nversion=%s\nname=%s\nsha256=%s\n' \
+            "${GITHUB_REF_NAME#v}" "$RAW" "$SHA" > out/update.manifest
+          openssl pkeyutl -sign -inkey "$KEYFILE" -rawin -in out/update.manifest -out "$WORK/sig.bin"
+          base64 -w0 "$WORK/sig.bin" > out/update.manifest.sig
+          # Check the signature with the public key that Beaver has.
+          openssl pkey -in "$KEYFILE" -pubout -out "$WORK/pub.pem"
+          openssl pkeyutl -verify -pubin -inkey "$WORK/pub.pem" -rawin -in out/update.manifest -sigfile "$WORK/sig.bin"
+          rm -f "$KEYFILE" "$WORK/sig.bin"
+          cat out/update.manifest
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -82,6 +122,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Only this job writes. The build job holds the signing key and has read access only.
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:

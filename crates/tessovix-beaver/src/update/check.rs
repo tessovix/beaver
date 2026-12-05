@@ -107,7 +107,8 @@ fn auto(
         let base = std::env::var(BASE_VAR).ok();
         let deadline = Instant::now() + TOTAL_TIMEOUT;
         let fetch = HttpFetch::new(base.as_deref(), handle, deadline)?;
-        update(&exe, &fetch, asset, local_version()?, deadline)
+        let key = super::key::key_from_env(base.as_deref())?;
+        update(&exe, &fetch, asset, local_version()?, &key, deadline)
     })
 }
 
