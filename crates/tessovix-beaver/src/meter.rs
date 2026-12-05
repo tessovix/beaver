@@ -21,6 +21,7 @@ mod quota;
 mod render;
 mod rows;
 mod source;
+mod startup;
 mod summary;
 pub(crate) mod time;
 mod trace;

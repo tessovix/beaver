@@ -78,6 +78,8 @@ fieldset input:focus-visible + span, button:focus-visible, input:not([type="radi
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 12px; text-align: right; white-space: nowrap; }
 th:first-child, td:first-child { text-align: left; }
+/* A table of two columns: let the label wrap, so the value stays in view on a narrow screen. */
+#startup-table th[scope="row"] { white-space: normal; }
 thead th { color: var(--muted); font-weight: 400; }
 tbody tr { border-top: 1px solid var(--line); }
 tbody tr:hover { background: var(--bg); }

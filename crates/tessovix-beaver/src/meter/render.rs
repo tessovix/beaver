@@ -7,6 +7,7 @@ use jiff::tz::TimeZone;
 use super::heatmap;
 use super::parse::UNKNOWN;
 use super::rows::{Group, Summary};
+use super::startup;
 use super::time::format_utc;
 
 /// The summary as indented JSON.
@@ -20,6 +21,7 @@ pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     totals(&mut out, summary);
     token_types(&mut out, summary);
     groups(&mut out, summary);
+    startup::section(&mut out, summary.startup.as_ref());
     sessions(&mut out, summary);
     tools(&mut out, summary);
     heatmap::section(&mut out, &summary.hours, zone);

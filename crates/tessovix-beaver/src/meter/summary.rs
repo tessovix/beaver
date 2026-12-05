@@ -6,6 +6,7 @@ use super::collect::Records;
 use super::hours;
 use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
+use super::startup;
 use crate::price::{Price, Prices, Seller};
 
 /// A 1 hour cache write costs this number of times the input price.
@@ -189,6 +190,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
             .collect(),
         saved_only_requests: 0,
         history_note: None,
+        startup: startup::of_records(records, prices, all.total_usd()),
         note: format.note(),
     }
 }
