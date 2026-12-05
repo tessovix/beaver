@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::quota::Quota;
+use super::startup::listings::{self, Event};
 use super::time::parse_utc_ms;
 use super::trace::{self, COMPACT_BOUNDARY, Item};
 use crate::price::Seller;
@@ -117,6 +118,8 @@ pub(super) enum Body {
     },
     /// A line that only the cost breakdown reads.
     TraceOnly,
+    /// A line that only the skill and agent lists read.
+    ListingOnly,
 }
 
 /// A line that the meter counts.
@@ -128,6 +131,8 @@ pub(super) struct Entry {
     pub(super) body: Body,
     /// Events for the cost breakdown. Only a trace run gives them.
     pub(super) items: Vec<Item>,
+    /// Skill and agent lists and uses. Only Claude Code lines give them.
+    pub(super) listing: Vec<Event>,
 }
 
 /// A line that is not JSON, or a counted type without a valid time.
@@ -149,6 +154,7 @@ struct RawLine {
     subtype: Option<String>,
     compact_metadata: Option<Value>,
     is_compact_summary: Option<bool>,
+    attachment: Option<Value>,
 }
 
 /// Reads one JSONL line. `None` is a line type that the meter does not count. With `trace`, the
@@ -161,6 +167,7 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
     let assistant = match raw.kind.as_deref() {
         Some("assistant") => true,
         Some("user") => false,
+        Some("attachment") => return Ok(attachment(raw)),
         Some("system") if trace && raw.subtype.as_deref() == Some(COMPACT_BOUNDARY) => {
             return boundary(raw).map(Some);
         }
@@ -173,6 +180,7 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
     let message = raw.message.unwrap_or_default();
     let sidechain = raw.is_sidechain.unwrap_or(false);
     let mut items = Vec::new();
+    let listing;
     let body = if assistant {
         let request_id = raw.request_id.unwrap_or_default();
         let request =
@@ -181,12 +189,14 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
             items.extend(request.iter().map(|(key, _)| Item::Request(key.clone())));
             items.extend(trace::calls(&message));
         }
+        listing = listings::read::tool_uses(&message);
         Body::Assistant {
             request,
             tool_uses: tool_uses(&message),
         }
     } else {
         let content = message.get("content");
+        listing = listings::read::commands(content);
         let prompt = !sidechain && !raw.is_meta.unwrap_or(false) && is_prompt(content);
         if trace {
             // The summary after a compaction is no prompt of the user.
@@ -212,7 +222,25 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
         cwd: raw.cwd,
         body,
         items,
+        listing,
     }))
+}
+
+/// The entry of a skill or agent list line of the main session. `None` for another line.
+fn attachment(raw: RawLine) -> Option<Entry> {
+    if raw.is_sidechain.unwrap_or(false) {
+        return None;
+    }
+    let ts_ms = raw.timestamp.as_deref().and_then(parse_utc_ms)?;
+    let event = listings::read::listing(raw.attachment.as_ref()?)?;
+    Some(Entry {
+        ts_ms,
+        session: clean_name(raw.session_id.as_deref()),
+        cwd: raw.cwd,
+        body: Body::ListingOnly,
+        items: Vec::new(),
+        listing: vec![event],
+    })
 }
 
 /// The entry of a compaction line.
@@ -226,6 +254,7 @@ fn boundary(raw: RawLine) -> Result<Entry, BadLine> {
         cwd: raw.cwd,
         body: Body::TraceOnly,
         items: vec![trace::compaction(raw.compact_metadata.as_ref())],
+        listing: Vec::new(),
     })
 }
 

@@ -174,12 +174,43 @@ function sources(report) {
   );
 }
 
-// The first request of each session. The block stays hidden when the report has no startup and
-// no unused MCP server. `textContent` shows the server names as text, never as markup.
+// The skills and agents that each request lists and no line uses. `table` and `textContent` show
+// the names as text, never as markup.
+function unusedListings(listings) {
+  byId("startup-listings").textContent = listings
+    ? "Skills and agents listed in each request but not used in this period (estimate):"
+    : "";
+  table(
+    "startup-listings-table",
+    ["Group", "Skills (used)", "Agents (used)", "Unused tokens (estimate)", "Largest unused"],
+    (listings ? listings.groups : []).map((g) => [
+      g.name,
+      `${count(g.skills)} (${count(g.skills_used)})`,
+      `${count(g.agents)} (${count(g.agents_used)})`,
+      count(g.unused_tokens),
+      g.largest_unused.join(", "),
+    ]),
+  );
+  if (!listings) {
+    byId("startup-listings-table").replaceChildren();
+    byId("startup-listings-note").textContent = "";
+    return;
+  }
+  const share = listings.share_of_median_first_prompt;
+  const total = `Total unused: ${count(listings.unused_tokens)} tokens in each request`;
+  byId("startup-listings-note").textContent =
+    (share === undefined ? `${total}. ` : `${total}, ${percent(share)} of the median first prompt. `) +
+    listings.note;
+}
+
+// The first request of each session. The block stays hidden when the report has no startup, no
+// unused MCP server, and no unused skill or agent. `textContent` shows the server names as text,
+// never as markup.
 function startup(report) {
   const s = report.startup;
   const unused = report.unused_mcp;
-  byId("startup").hidden = !s && !unused;
+  byId("startup").hidden = !s && !unused && !report.unused_listings;
+  unusedListings(report.unused_listings);
   byId("startup-mcp").textContent = unused
     ? `Configured MCP servers with no call in this period: ${unused.servers.join(", ")}`
     : "";

@@ -7,6 +7,7 @@ use std::io::{self, BufRead, Read};
 use super::format::{FileParser, LogFormat};
 use super::parse::{Body, Entry, Prompt, Request, ToolResult};
 use super::quota::Quotas;
+use super::startup::listings::Collected;
 use super::trace::Trace;
 
 /// The meter skips a line that is longer than this.
@@ -69,6 +70,8 @@ pub struct Records {
     pub(super) trace: Trace,
     /// True if a map was full and the meter dropped an entry.
     pub(super) cap_reached: bool,
+    /// The skill and agent lists and their uses. Claude Code only.
+    pub(super) listings: Collected,
 }
 
 impl Records {
@@ -225,6 +228,10 @@ impl Collector {
         if counted && !self.records.trace.add(entry.items, self.cap) {
             self.records.cap_reached = true;
         }
+        for event in entry.listing.into_iter().filter(|_| counted) {
+            let listings = &mut self.records.listings;
+            listings.add(event, entry.ts_ms, &entry.session);
+        }
         match entry.body {
             Body::Assistant { request, tool_uses } => {
                 for (id, name) in tool_uses {
@@ -250,7 +257,7 @@ impl Collector {
                 }
             }
             Body::User { .. } => {}
-            Body::TraceOnly => {}
+            Body::TraceOnly | Body::ListingOnly => {}
             Body::Usage { request, quota } => {
                 if let Some(quota) = quota {
                     self.records.quotas.add(entry.ts_ms, quota);

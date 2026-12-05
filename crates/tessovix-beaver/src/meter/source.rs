@@ -91,6 +91,10 @@ impl Source {
         let filter = Filter { since_ms, project };
         let records = scan(&self.dirs, filter, self.format)?;
         let mut summary = summarize(&records, &self.prices);
+        if self.format == LogFormat::ClaudeCode {
+            let startup = summary.startup.as_ref();
+            summary.unused_listings = startup::unused_listings(&records, startup);
+        }
         if let Some(home) = self
             .mcp_home
             .as_deref()

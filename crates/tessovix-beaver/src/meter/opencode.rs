@@ -153,6 +153,7 @@ impl Message {
             cwd: self.cwd.clone(),
             body,
             items: Vec::new(),
+            listing: Vec::new(),
         }
     }
 }

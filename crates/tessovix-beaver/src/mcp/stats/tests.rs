@@ -261,3 +261,19 @@ fn the_nudges_block_is_in_the_output_with_no_session_id_or_hash() {
 fn source_with_nudges_only(tmp: &TempDir) -> Source {
     source(tmp).with_nudges(tmp.0.clone())
 }
+
+#[test]
+fn unused_listings_keep_clean_names_and_a_group_cap() {
+    let mut groups: Vec<_> = (0..20)
+        .map(|n| json!({"name": format!("g{n}"), "largest_unused": ["ok", "b\u{7}ad"]}))
+        .collect();
+    groups.insert(0, json!({"name": "x".repeat(101), "largest_unused": []}));
+    let summary = json!({"unused_listings": {"groups": groups, "unused_tokens": 9, "note": "n"}});
+    let text = super::compose(&summary, 7, &crate::delegate::Summary::default(), None);
+    let got: Value = serde_json::from_str(&text).unwrap();
+    let kept = got["unused_listings"]["groups"].as_array().unwrap();
+    assert_eq!(kept.len(), 15);
+    assert_eq!(kept[0]["name"], "g0");
+    assert_eq!(kept[0]["largest_unused"], json!(["ok"]));
+    assert_eq!(got["unused_listings"]["unused_tokens"], 9);
+}
