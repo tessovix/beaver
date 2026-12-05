@@ -491,6 +491,7 @@ beaver meter --agent opencode --days 7
 | OpenCode | `opencode` | `~/.local/share/opencode/opencode.db` | The directory with `opencode.db` |
 | DeepSeek Harness | `deepseek-harness` or `dsh` | `~/.dsh/sessions` | A `sessions` directory |
 | Command Code | `command-code` | `~/.commandcode/projects` | A `projects` directory |
+| GitHub Copilot CLI | `copilot-cli` | `~/.copilot/session-state` | A `session-state` directory |
 
 On Windows, `~` is the directory of `USERPROFILE`.
 
@@ -536,6 +537,8 @@ These rules apply to all agents:
 - The OpenCode reader is checked on real logs of version 2.2.6.
 - The DeepSeek Harness reader is checked on test data, and on real logs that have no model reply.
 - The Command Code reader is checked on test data only.
+- **NOTE:** The GitHub Copilot CLI reader comes from public descriptions of the log format. It is
+  checked on test data only, not on real Copilot logs.
 
 ### Activity by weekday and hour
 
@@ -622,7 +625,7 @@ names at other prices.
 | OpenCode | The provider id of the model is `deepseek` or `deepseek-official` |
 | DeepSeek Harness | The provider is `deepseek` or `deepseek-official` |
 | Proxy report | The upstream address of the request has the host `api.deepseek.com` |
-| Claude Code, Codex, Command Code | Never: Beaver reads no seller from these logs |
+| Claude Code, Codex, Command Code, GitHub Copilot CLI | Never: Beaver reads no seller from these logs |
 
 - For each other request, Beaver does not use these prices. The meter then uses the cost in the
   log, if one exists. Else the model has no price.
@@ -694,6 +697,20 @@ Limits of the Codex meter:
 - The logs do not record a failed tool call. Tool errors and failure loops show as `-`.
 - A request with no reply in the log can be missing, for example a title or compaction request.
 
+### GitHub Copilot CLI logs
+
+**NOTE:** Beaver made this reader from public descriptions of the log format. It is not checked on
+real Copilot logs.
+
+- `$COPILOT_HOME` replaces `~/.copilot`.
+- It reads only `session-state/<session>/events.jsonl`. It does not read other files of a session.
+- Each usage record is one request. If a session has no usage record, Beaver uses the totals of
+  its shutdown events: one request for each model and shutdown.
+- A session with no usage record and no shutdown event shows its user prompts only.
+- Costs are API list price estimates, also if you use a Copilot plan.
+- A request of a sub-agent counts as a subagent request. A message to a sub-agent is no user
+  prompt.
+
 ## Web page
 
 `beaver` starts the proxy and the web page in one process. Then it opens the browser. You do not
@@ -714,9 +731,9 @@ The proxy and the page of `beaver` listen on `127.0.0.1`.
 `beaver ui` starts only the page. Its options are `--listen ADDR` (`127.0.0.1` or `[::1]` with a
 port) and `--no-open`.
 
-**NOTE:** The Overview has an Agent list: Claude Code, Codex, OpenCode, DeepSeek Harness, and
-Command Code. The Breakdown view and some Overview parts (startup, carry cost, unused skills) are
-for Claude Code only.
+**NOTE:** The Overview has an Agent list: Claude Code, Codex, OpenCode, DeepSeek Harness,
+Command Code, and GitHub Copilot CLI. The Breakdown view and some Overview parts (startup, carry
+cost, unused skills) are for Claude Code only.
 
 | View | Contents |
 |---|---|

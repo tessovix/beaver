@@ -175,7 +175,10 @@ impl Collector {
         self.failures = 0;
         self.parser = self.records.format.parser(self.records.trace.enabled);
         self.records.trace.start_context();
-        match self.read_lines(reader) {
+        let read = self.read_lines(reader);
+        self.parser.end_file();
+        self.add_queued();
+        match read {
             Ok(()) => self.records.files_read += 1,
             Err(_) => self.unreadable_file(),
         }
@@ -221,6 +224,14 @@ impl Collector {
             Ok(None) => {}
             Ok(Some(entry)) => self.add_entry(entry),
             Err(_) => self.records.skipped_lines += 1,
+        }
+        self.add_queued();
+    }
+
+    /// Counts the entries that the parser kept back.
+    fn add_queued(&mut self) {
+        while let Some(entry) = self.parser.take_queued() {
+            self.add_entry(entry);
         }
     }
 

@@ -138,3 +138,21 @@ fn opencode_uses_the_variable_or_the_data_directory() {
     assert!(get(&env(&[("OPENCODE_DB", "my.db")])).is_empty());
     assert!(dirs_with(LogFormat::OpenCode, false, &env(HOMES), &|_| false).is_empty());
 }
+
+#[test]
+fn copilot_uses_copilot_home_or_the_home_directory() {
+    let get = |env: &dyn Fn(&str) -> Option<String>, exists: Exists| {
+        dirs_with(LogFormat::CopilotCli, false, env, exists)
+    };
+    let set = env(&[("COPILOT_HOME", "/p"), ("HOME", "/h")]);
+    assert_eq!(get(&set, &all), paths(&["/p/session-state"]));
+    assert!(get(&set, &|_| false).is_empty());
+    assert_eq!(
+        on_both(LogFormat::CopilotCli),
+        [
+            paths(&["/h/.copilot/session-state"]),
+            paths(&["/u/.copilot/session-state"]),
+        ]
+    );
+    assert!(get(&env(&[]), &all).is_empty());
+}

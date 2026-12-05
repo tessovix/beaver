@@ -6,6 +6,7 @@ use clap::ValueEnum;
 
 use super::codex::CodexFile;
 use super::command_code::{self, CommandCodeFile};
+use super::copilot::{self, CopilotFile};
 use super::dsh::{self, DshFile};
 use super::locations::default_dirs_of;
 use super::opencode;
@@ -28,6 +29,10 @@ pub enum LogFormat {
     DeepSeekHarness,
     /// The logs of Command Code.
     CommandCode,
+    /// The logs of the GitHub Copilot CLI. NOTE: built from public format descriptions, not
+    /// checked on real logs.
+    #[value(name = "copilot-cli")]
+    CopilotCli,
 }
 
 impl LogFormat {
@@ -45,6 +50,7 @@ impl LogFormat {
             Self::OpenCode => "opencode",
             Self::DeepSeekHarness => "deepseek-harness",
             Self::CommandCode => "command-code",
+            Self::CopilotCli => "copilot-cli",
         }
     }
 
@@ -64,6 +70,7 @@ impl LogFormat {
             Self::OpenCode => Some("OPENCODE_DB"),
             Self::DeepSeekHarness => Some("DSH_HOME"),
             Self::CommandCode => None,
+            Self::CopilotCli => Some("COPILOT_HOME"),
         }
     }
 
@@ -73,6 +80,7 @@ impl LogFormat {
             Self::ClaudeCode | Self::Codex => name.ends_with(b".jsonl"),
             Self::CommandCode => command_code::is_log(name),
             Self::DeepSeekHarness => dsh::version(name).is_some(),
+            Self::CopilotCli => copilot::is_log(name),
             Self::OpenCode => false,
         }
     }
@@ -81,6 +89,7 @@ impl LogFormat {
     pub(super) fn select(self, files: Vec<PathBuf>) -> Vec<PathBuf> {
         match self {
             Self::DeepSeekHarness => dsh::newest(files),
+            Self::CopilotCli => copilot::session_logs(files),
             _ => files,
         }
     }
@@ -98,6 +107,7 @@ impl LogFormat {
             Self::Codex => FileParser::Codex(CodexFile::default()),
             Self::CommandCode => FileParser::CommandCode(CommandCodeFile::default()),
             Self::DeepSeekHarness => FileParser::DeepSeekHarness(DshFile::default()),
+            Self::CopilotCli => FileParser::CopilotCli(CopilotFile::default()),
             Self::OpenCode => FileParser::NoLines,
         }
     }
@@ -122,7 +132,7 @@ impl LogFormat {
                 "cache read",
                 "output",
             ],
-            Self::Codex | Self::OpenCode | Self::DeepSeekHarness => {
+            Self::Codex | Self::OpenCode | Self::DeepSeekHarness | Self::CopilotCli => {
                 ["new input", "cache write", "", "cache read", "output"]
             }
         };
@@ -150,6 +160,12 @@ impl LogFormat {
                  counts of tool results are estimates. The logs mark no subagent and no failed \
                  tool call. A request with no reply in the log can be missing, for example a \
                  title or compaction request."
+            }
+            Self::CopilotCli => {
+                "Costs are API list price estimates, also for a Copilot plan. Token counts of tool \
+                 results are estimates. A session with no usage record counts the totals of its \
+                 shutdown events, one request for each model and shutdown. The reader comes from \
+                 public format descriptions and is not checked on real logs."
             }
         }
     }
@@ -185,6 +201,7 @@ pub(super) enum FileParser {
     Codex(CodexFile),
     CommandCode(CommandCodeFile),
     DeepSeekHarness(DshFile),
+    CopilotCli(CopilotFile),
     /// The source is a database, not lines.
     NoLines,
 }
@@ -197,7 +214,23 @@ impl FileParser {
             Self::Codex(file) => file.parse_line(line),
             Self::CommandCode(file) => file.parse_line(line),
             Self::DeepSeekHarness(file) => file.parse_line(line),
+            Self::CopilotCli(file) => file.parse_line(line),
             Self::NoLines => Ok(None),
+        }
+    }
+
+    /// The next entry that the parser kept back, for example a request that waited for its model.
+    pub(super) fn take_queued(&mut self) -> Option<Entry> {
+        match self {
+            Self::CopilotCli(file) => file.take_queued(),
+            _ => None,
+        }
+    }
+
+    /// Ends the file. The parser then gives the entries that it kept back.
+    pub(super) fn end_file(&mut self) {
+        if let Self::CopilotCli(file) = self {
+            file.end_file();
         }
     }
 }

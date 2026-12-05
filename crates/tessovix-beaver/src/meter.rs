@@ -9,6 +9,7 @@ mod codex;
 mod collect;
 mod command_code;
 mod compare;
+mod copilot;
 mod dsh;
 mod files;
 mod format;

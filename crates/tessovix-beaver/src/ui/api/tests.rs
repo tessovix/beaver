@@ -64,6 +64,7 @@ fn the_agent_is_one_of_the_command_line_names() {
         ("opencode", LogFormat::OpenCode),
         ("deepseek-harness", LogFormat::DeepSeekHarness),
         ("command-code", LogFormat::CommandCode),
+        ("copilot-cli", LogFormat::CopilotCli),
     ];
     for (name, format) in good {
         assert_eq!(Filter::try_from(raw(Some(name))).unwrap().agent, format);
@@ -81,6 +82,7 @@ fn the_agent_is_one_of_the_command_line_names() {
         "codex ",
         " codex",
         "claude",
+        "copilot",
         "none",
         &long,
     ];
