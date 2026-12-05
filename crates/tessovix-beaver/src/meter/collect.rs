@@ -1,5 +1,6 @@
 //! Lines to records: filters, deduplication and failure loops.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Read};
 
@@ -80,6 +81,26 @@ impl Records {
     pub(super) fn requests(&self) -> impl Iterator<Item = &Request> {
         self.requests.values()
     }
+}
+
+/// The rank of one line of a request: the line with the lowest rank is the one that the meter
+/// keeps. One request can occur on many lines, and in many files: a streamed message has a line
+/// for each block, and a forked subagent or a resumed session copies the lines of the first
+/// session. The key is a total order, so the order of the files cannot change the result:
+/// 1. the most output tokens (a streamed line grows),
+/// 2. a main line before a copy in a subagent file (the main line is the original),
+/// 3. the earliest time (the request started then),
+/// 4. the lower session id,
+/// 5. the model and the token counts, larger counts first.
+fn copy_rank(request: &Request) -> impl Ord + '_ {
+    (
+        Reverse(request.tokens.output()),
+        request.subagent,
+        request.ts_ms,
+        &request.session,
+        &request.model,
+        Reverse(request.tokens.0),
+    )
 }
 
 /// True if `map` can take `key`: the key is in it, or it is not full.
@@ -240,17 +261,18 @@ impl Collector {
         }
     }
 
-    /// Keeps the line with the most output tokens. On a tie, the later line wins.
+    /// Keeps one line of a request. The order of the files and lines does not change the result:
+    /// see [`copy_rank`].
     fn add_request(&mut self, key: (String, String), data: Request) {
         let records = &mut self.records;
         if !has_room(&records.requests, &key, self.cap, &mut records.cap_reached) {
             return;
         }
-        let older_is_larger = records
+        let replaces = records
             .requests
             .get(&key)
-            .is_some_and(|old| old.tokens.output() > data.tokens.output());
-        if !older_is_larger {
+            .is_none_or(|old| copy_rank(&data) < copy_rank(old));
+        if replaces {
             records.requests.insert(key, data);
         }
     }
