@@ -8,13 +8,16 @@ use serde::Deserialize;
 /// The most bytes of standard input that the hook reads.
 const MAX_INPUT_BYTES: u64 = 1024 * 1024;
 const MAX_SESSION_CHARS: usize = 128;
+/// A longer working directory does not count.
+const MAX_CWD_BYTES: usize = 4096;
 
-/// The two fields that the hook needs. The field `prompt` has no field here, so serde skips it
+/// The fields that the hook needs. The field `prompt` has no field here, so serde skips it
 /// and the hook never holds it as a string.
 #[derive(Deserialize)]
 struct Raw {
     session_id: Option<String>,
     transcript_path: Option<String>,
+    cwd: Option<String>,
 }
 
 /// The fields of the input that the hook uses.
@@ -22,6 +25,8 @@ struct Raw {
 pub(super) struct HookInput {
     pub(super) session_id: String,
     pub(super) transcript_path: PathBuf,
+    /// The working directory of the session. `None`: missing or not valid.
+    pub(super) cwd: Option<PathBuf>,
 }
 
 /// Reads at most 1 MiB. `None` if the JSON or a field is not valid.
@@ -34,9 +39,15 @@ pub(super) fn read_input(reader: impl Read) -> Option<HookInput> {
         && session_id.chars().count() <= MAX_SESSION_CHARS
         && !session_id.chars().any(char::is_control);
     let path = PathBuf::from(raw.transcript_path?);
+    let cwd = raw
+        .cwd
+        .filter(|cwd| cwd.len() <= MAX_CWD_BYTES && !cwd.chars().any(char::is_control))
+        .map(PathBuf::from)
+        .filter(|cwd| cwd.is_absolute());
     (is_clean && path.is_absolute()).then_some(HookInput {
         session_id,
         transcript_path: path,
+        cwd,
     })
 }
 

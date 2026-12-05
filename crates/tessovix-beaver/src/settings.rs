@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::nudge::NudgeSettings;
 use crate::ports::MIN_PORT;
 use crate::price::Prices;
+use crate::saver::SaverSettings;
 use crate::serve::{LocalBackend, LocalBackendError};
 use crate::telemetry::TelemetrySettings;
 
@@ -46,6 +47,9 @@ pub struct Settings {
     /// The context notice of the Claude Code hook.
     #[serde(default)]
     pub nudge: NudgeSettings,
+    /// The savers of the Claude Code hook.
+    #[serde(default)]
+    pub saver: SaverSettings,
 }
 
 /// How Beaver updates itself.
@@ -150,6 +154,7 @@ impl Default for Settings {
             update: UpdateSettings::default(),
             telemetry: TelemetrySettings::default(),
             nudge: NudgeSettings::default(),
+            saver: SaverSettings::default(),
         }
     }
 }

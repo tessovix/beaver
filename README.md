@@ -24,6 +24,7 @@ cargo build --release -p tessovix-beaver
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
 | `beaver nudge status\|on\|off` | Say if the [context notice](#context-notice) is on, or turn it on or off |
+| `beaver saver effort off\|shadow` | Turn off, or keep in shadow mode, the [effort advice](#effort-advice-shadow-mode) |
 | `beaver hook context-nudge` | The hook of the plugin that shows the context notice. Claude Code runs it; you do not |
 | `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, off, or not asked yet, or save your answer |
 
@@ -429,6 +430,21 @@ setting. `beaver nudge on` turns it on again.
 | --- | --- |
 | `BEAVER_NUDGE` | `0` turns the notice off. `1` turns it on |
 | `BEAVER_NUDGE_TOKENS` | The size of a big context, from 20 000 to 900 000 (default 150 000) |
+
+## Effort advice (shadow mode)
+
+The same hook can compute an advice to use the medium reasoning effort when a high effort costs
+much more for the same result. It runs in shadow mode only: Beaver shows no advice.
+
+- `beaver meter --breakdown` saves the numbers of each effort level in the data directory
+  (`effort-stats.json`): passed tasks, median cost, and rework share. It keeps a hash of each
+  repository root, never the path.
+- At each prompt, the hook reads the effort level of the last reply and writes one line to
+  `effort-shadow.jsonl`: a hash of the session id, the level, and the advice or the reason for
+  none. It never reads your prompt.
+- The Breakdown view compares the tasks with the advice and the tasks with no advice.
+
+To stop the records, run `beaver saver effort off`. `beaver saver effort shadow` starts them again.
 
 ## OpenCode with a saved provider
 

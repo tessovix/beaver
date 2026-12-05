@@ -11,15 +11,20 @@ use super::collect::{LOOP_FAILURES, Records};
 use super::summary::{Cost, cost_of};
 use super::trace::{Class, Item, Origin};
 use crate::price::Prices;
+use crate::saver::EffortStats;
+use advice::{Saver, ShadowRow, join, stats_of};
 use effort::{EffortRow, LEVELS, by_effort};
 use rework::{edit_index, is_re_edit, rework_flags};
 use split::walk;
 
+pub(super) mod advice;
 pub(super) mod effort;
 pub(super) mod git;
 mod rework;
 mod split;
 
+#[cfg(test)]
+mod advice_tests;
 #[cfg(test)]
 mod effort_tests;
 #[cfg(test)]
@@ -52,6 +57,8 @@ pub(super) struct GitData {
     pub(super) root_of: HashMap<String, usize>,
     /// The commits of each repository, oldest first.
     pub(super) commits: Vec<Vec<Commit>>,
+    /// The root path of each repository of `commits`. It never goes into the output.
+    pub(super) roots: Vec<String>,
     /// Working directories with no git data: no repository, no git, a timeout, or over the limit.
     pub(super) without_data: u64,
 }
@@ -83,6 +90,8 @@ pub(super) struct TaskRow {
     pub(super) cwds_without_git_data: u64,
     /// The task numbers of each effort level that has a task.
     pub(super) by_effort: Vec<EffortRow>,
+    /// The shadow events of the effort saver joined with the tasks. `None`: no event.
+    pub(super) effort_shadow: Option<ShadowRow>,
 }
 
 /// One event of a session in a repository.
@@ -114,6 +123,11 @@ struct Task {
     /// The cost of the requests of each effort level. `None`: no request of that level.
     efforts: [Option<f64>; LEVELS],
     output_tokens: u64,
+    /// The index of the (session, repository) of the task in the list of [`summarize`].
+    group: usize,
+    /// The time of the first event and of the last request or signal, in Unix milliseconds.
+    first_ms: u64,
+    last_ms: u64,
 }
 
 /// The sums of all tasks.
@@ -128,18 +142,35 @@ struct Sums {
     interrupts: u64,
 }
 
+/// The task numbers, and the numbers for the effort saver if the run has a [`Saver`].
+pub(super) struct Summary {
+    pub(super) row: TaskRow,
+    pub(super) stats: Option<EffortStats>,
+}
+
 /// The tasks and rework signals of the transcripts in `records`, with the commits of `git`.
-pub(super) fn summarize(records: &Records, prices: &Prices, git: &GitData) -> TaskRow {
+pub(super) fn summarize(
+    records: &Records,
+    prices: &Prices,
+    git: &GitData,
+    saver: Option<&Saver>,
+) -> Summary {
     let edited = edit_index(&git.commits);
     let rework: Vec<Vec<bool>> = git.commits.iter().map(|c| rework_flags(c)).collect();
     let mut sums = Sums::default();
     let groups = events(records, prices, git, &edited, &mut sums);
-    for ((_, root), mut list) in groups {
+    let mut keys = Vec::with_capacity(groups.len());
+    for ((session, root), mut list) in groups {
         list.sort_by_key(|event| event.ts_ms);
         let (Some(commits), Some(flags)) = (git.commits.get(root), rework.get(root)) else {
             continue;
         };
+        let start = sums.passed.len();
         walk(&list, commits, flags, &mut sums);
+        for (task, _) in sums.passed.iter_mut().skip(start) {
+            task.group = keys.len();
+        }
+        keys.push((session, root));
     }
     let reworked = git
         .commits
@@ -148,7 +179,7 @@ pub(super) fn summarize(records: &Records, prices: &Prices, git: &GitData) -> Ta
         .flat_map(|(commits, flags)| commits.iter().zip(flags))
         .filter(|(commit, rework)| **rework && commit.ts_ms >= git.since_ms)
         .count();
-    row(sums, reworked as u64, git)
+    row(sums, reworked as u64, git, &keys, saver)
 }
 
 /// The events of each (session, repository). Each request counts one time.
@@ -238,12 +269,20 @@ fn group_of<'a>(origin: &'a Origin, git: &GitData) -> Option<(&'a str, usize)> {
     Some((origin.session.as_deref()?, *root))
 }
 
-fn row(sums: Sums, reworked: u64, git: &GitData) -> TaskRow {
+fn row(
+    sums: Sums,
+    reworked: u64,
+    git: &GitData,
+    keys: &[(&str, usize)],
+    saver: Option<&Saver>,
+) -> Summary {
     let signals: Vec<(&Task, bool)> = sums
         .passed
         .iter()
         .map(|(task, flag)| (task, task.signals > 0 || *flag))
         .collect();
+    let stats = saver.map(|saver| stats_of(&signals, keys, git, saver, sums.priced));
+    let effort_shadow = saver.and_then(|saver| join(&signals, keys, saver, sums.priced));
     let mut costs: Vec<f64> = sums.passed.iter().map(|(task, _)| task.cost).collect();
     costs.sort_by(f64::total_cmp);
     let passed = costs.len() as u64;
@@ -252,7 +291,7 @@ fn row(sums: Sums, reworked: u64, git: &GitData) -> TaskRow {
     let no_commit_cost = sums.no_commit.iter().map(|task| task.cost).sum();
     let priced = |count: u64, usd: f64| (count == 0 || sums.priced).then_some(usd);
     let stat = |usd: f64| (passed > 0 && sums.priced).then_some(usd);
-    TaskRow {
+    let row = TaskRow {
         passed,
         no_commit,
         passed_cost_usd: priced(passed, total),
@@ -267,7 +306,9 @@ fn row(sums: Sums, reworked: u64, git: &GitData) -> TaskRow {
         repos: git.commits.len() as u64,
         cwds_without_git_data: git.without_data,
         by_effort: by_effort(&signals, &sums.no_commit, sums.priced),
-    }
+        effort_shadow,
+    };
+    Summary { row, stats }
 }
 
 /// The median of sorted values. 0 for no values.

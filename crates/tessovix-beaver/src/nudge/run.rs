@@ -3,14 +3,16 @@
 use std::io::Read;
 use std::path::PathBuf;
 
-use super::config::{NudgeSettings, config_of};
+use super::config::config_of;
 use super::decide::{Notice, Snapshot, decide, next_state, output, round_tokens};
 use super::input::{checked_transcript, read_input};
+use super::shadow;
 use super::store::{Event, append_event, events_path, load_states, save_states, state_path};
-use super::tail::last_request;
+use super::tail::read_tail;
 use crate::paths::load_or_create_salt;
 use crate::price::Prices;
 use crate::profile::salted_hash;
+use crate::saver::EffortMode;
 use crate::settings::Settings;
 
 /// What the hook reads and writes. The tests give made-up values.
@@ -28,19 +30,31 @@ pub struct Host<'a> {
 }
 
 /// Runs the hook. The result is the JSON text for standard output, or `None` for no output.
-/// Each failure gives `None`: the hook fails silent.
+/// Each failure gives `None`: the hook fails silent. The effort saver runs in shadow mode first:
+/// it writes a record and never changes the output.
 pub fn run(stdin: impl Read, host: &Host) -> Option<String> {
-    let setting = match &host.settings_file {
-        Some(path) => Settings::load(path).ok()?.nudge,
-        None => NudgeSettings::default(),
+    let settings = match &host.settings_file {
+        Some(path) => Settings::load(path).ok()?,
+        None => Settings::default(),
     };
-    let config = config_of(setting.enabled, host.env);
-    if !config.enabled {
+    let config = config_of(settings.nudge.enabled, host.env);
+    let is_shadow = settings.saver.effort == EffortMode::Shadow;
+    if !config.enabled && !is_shadow {
         return None;
     }
     let input = read_input(stdin)?;
     let transcript = checked_transcript(&input.transcript_path, &host.roots)?;
-    let request = last_request(&transcript)?;
+    let tail = read_tail(&transcript)?;
+    let data_dir = host.data_dir.as_deref()?;
+    let salt = load_or_create_salt(data_dir).ok()?;
+    let hash = salted_hash(&salt, &input.session_id);
+    if is_shadow {
+        shadow::record(data_dir, &salt, &input, &tail, &hash, host.now_ms);
+    }
+    if !config.enabled {
+        return None;
+    }
+    let request = tail.last_request()?;
     let price = Prices::default()
         .lookup(&request.model, None)
         .map(|p| p.at_time(request.ts_ms).for_prompt(request.prompt_tokens));
@@ -49,8 +63,6 @@ pub fn run(stdin: impl Read, host: &Host) -> Option<String> {
         prompt_tokens: request.prompt_tokens,
         price,
     };
-    let data_dir = host.data_dir.as_deref()?;
-    let hash = salted_hash(&load_or_create_salt(data_dir).ok()?, &input.session_id);
     let state_file = state_path(data_dir);
     let mut states = load_states(&state_file);
     let old = states.get(&hash).copied().unwrap_or_default();

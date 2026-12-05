@@ -4,12 +4,15 @@ use std::fmt::Write as _;
 
 use super::super::render::money;
 use super::super::tasks::TaskRow;
+use super::super::tasks::advice::{ShadowGroup, ShadowRow};
 use super::super::tasks::effort::EffortRow;
 use super::{Breakdown, ContentRow, Detail};
 
 const NOT_AVAILABLE: &str = "not available";
 const EFFORT_NOTE: &str =
     "The effort levels are not an A/B test: harder tasks can get a higher effort.";
+const SHADOW_NOTE: &str = "Shadow mode: Beaver shows no advice. The numbers show what the advice \
+     would have been.";
 
 /// The breakdown as indented JSON.
 pub fn to_json(breakdown: &Breakdown) -> Result<String, serde_json::Error> {
@@ -155,6 +158,7 @@ fn task_lines(out: &mut String, tasks: &TaskRow) {
         tasks.repos, tasks.cwds_without_git_data
     );
     effort_lines(out, &tasks.by_effort);
+    shadow_lines(out, tasks.effort_shadow.as_ref());
 }
 
 fn effort_lines(out: &mut String, rows: &[EffortRow]) {
@@ -185,6 +189,43 @@ fn effort_lines(out: &mut String, rows: &[EffortRow]) {
         "  median and mean: cost of a passed task. output tokens: mean of a passed task."
     );
     let _ = writeln!(out, "NOTE: {EFFORT_NOTE}");
+}
+
+fn shadow_lines(out: &mut String, shadow: Option<&ShadowRow>) {
+    let Some(shadow) = shadow else {
+        let _ = writeln!(out, "\neffort advice (shadow): {NOT_AVAILABLE}");
+        return;
+    };
+    let _ = writeln!(
+        out,
+        "\neffort advice (shadow), passed tasks at high effort or more"
+    );
+    let _ = writeln!(
+        out,
+        "{:<18}{:>8}{:>12}{:>13}",
+        "advice", "passed", "median", "with signal"
+    );
+    for (name, group) in [("medium", &shadow.advised), ("none", &shadow.not_advised)] {
+        shadow_group(out, name, group);
+    }
+    let _ = writeln!(
+        out,
+        "  advice followed: {} (advised tasks with a request at medium), shadow events: {}",
+        shadow.advice_followed, shadow.events
+    );
+    let _ = writeln!(out, "NOTE: {SHADOW_NOTE}");
+}
+
+fn shadow_group(out: &mut String, name: &str, group: &ShadowGroup) {
+    let share = group
+        .rework_share
+        .map_or_else(|| "-".to_owned(), |share| format!("{:.0}%", share * 100.0));
+    let _ = writeln!(
+        out,
+        "{name:<18}{:>8}{:>12}{share:>13}",
+        group.passed,
+        money(group.median_cost_usd)
+    );
 }
 
 fn content(out: &mut String, name: &str, row: &ContentRow) {

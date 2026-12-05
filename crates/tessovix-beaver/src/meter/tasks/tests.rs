@@ -99,17 +99,18 @@ pub(super) fn commit(ts_ms: u64, paths: &[&str], subject: Subject) -> Commit {
     }
 }
 
-fn git(commits: Vec<Commit>) -> GitData {
+pub(super) fn git(commits: Vec<Commit>) -> GitData {
     GitData {
         since_ms: 0,
         root_of: [(ROOT.to_owned(), 0)].into(),
         commits: vec![commits],
+        roots: vec![ROOT.to_owned()],
         without_data: 0,
     }
 }
 
 pub(super) fn tasks(files: &[Vec<Value>], commits: Vec<Commit>) -> TaskRow {
-    summarize(&records(files), &Prices::default(), &git(commits))
+    summarize(&records(files), &Prices::default(), &git(commits), None).row
 }
 
 #[test]
@@ -284,7 +285,7 @@ fn a_git_failure_still_shows_the_other_numbers() {
     let records = records(&[file]);
     let data = load(&[ROOT], 0, |_| None, |_| true);
     let mut result = breakdown(&records, &Prices::default());
-    result.set_tasks(summarize(&records, &Prices::default(), &data));
+    result.set_tasks(summarize(&records, &Prices::default(), &data, None).row);
     let text = to_text(&result);
     assert!(text.contains("working directories with no git data: 1"));
     assert!(text.contains("passed (end with a commit): 0"));

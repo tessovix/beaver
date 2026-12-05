@@ -10,6 +10,7 @@ use super::collect::Records;
 use super::compare;
 use super::files::scan_with;
 use super::nudges::{self, Nudges};
+use super::tasks::advice::Saver;
 use super::tasks::{self, git};
 use super::{
     Breakdown, Compare, CompareError, Filter, LogFormat, Summary, breakdown, history, hours, scan,
@@ -18,6 +19,7 @@ use super::{
 use crate::nudge::{events_path, read_events};
 use crate::paths::load_or_create_salt;
 use crate::price::Prices;
+use crate::saver::{read_shadow, save_stats, shadow_path, stats_path};
 
 #[cfg(test)]
 mod tests;
@@ -155,17 +157,43 @@ impl Source {
     /// the saved hours. For the task groups, it runs `git log` in the working directories.
     ///
     /// Fails if no directory can be read, or if the system clock is before 1970.
+    ///
+    /// For all projects of the default Claude Code logs, it also saves the effort numbers of the
+    /// effort saver in the data directory, and joins the shadow events with the tasks.
     pub fn breakdown(&self, days: u32, project: Option<String>) -> io::Result<Breakdown> {
         let since_ms = since_ms(days)?;
+        let all_projects = project.is_none();
         let filter = Filter { since_ms, project };
         let records = scan_with(&self.dirs, filter, self.format, true)?;
         let mut result = breakdown(&records, &self.prices);
-        if result.detail.is_some() {
-            let cwds = git::cwds(&records.trace.origins);
-            let is_dir = |cwd: &str| Path::new(cwd).is_dir();
-            let data = git::load(&cwds, since_ms, git::run_git, is_dir);
-            result.set_tasks(tasks::summarize(&records, &self.prices, &data));
+        if result.detail.is_none() {
+            return Ok(result);
         }
+        let cwds = git::cwds(&records.trace.origins);
+        let is_dir = |cwd: &str| Path::new(cwd).is_dir();
+        let data = git::load(&cwds, since_ms, git::run_git, is_dir);
+        // The numbers of a project filter are only a part, so the hook must not read them.
+        let dir = self
+            .nudge_dir
+            .as_deref()
+            .filter(|_| all_projects && self.format == LogFormat::ClaudeCode);
+        let salt = dir.and_then(|dir| load_or_create_salt(dir).ok());
+        let mut events = dir
+            .map(|dir| read_shadow(&shadow_path(dir)))
+            .unwrap_or_default();
+        events.retain(|event| event.ts_ms >= since_ms);
+        let saver = salt.as_deref().map(|salt| Saver {
+            salt,
+            events: &events,
+            now_ms: now_ms().unwrap_or(since_ms),
+        });
+        let summary = tasks::summarize(&records, &self.prices, &data, saver.as_ref());
+        if let (Some(dir), Some(stats)) = (dir, &summary.stats)
+            && save_stats(&stats_path(dir), stats).is_err()
+        {
+            tracing::warn!("cannot save the numbers of the effort saver");
+        }
+        result.set_tasks(summary.row);
         Ok(result)
     }
 }
@@ -181,13 +209,17 @@ fn nudge_block(records: &Records, dir: &Path, since_ms: u64) -> Option<Nudges> {
     nudges::of_records(records, &events, &salt)
 }
 
-/// The start of the last `days` days, in Unix milliseconds.
-fn since_ms(days: u32) -> io::Result<u64> {
+/// The time now, in Unix milliseconds.
+fn now_ms() -> io::Result<u64> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?;
-    let now_ms = u64::try_from(now.as_millis()).map_err(io::Error::other)?;
-    Ok(now_ms.saturating_sub(u64::from(days) * DAY_MS))
+    u64::try_from(now.as_millis()).map_err(io::Error::other)
+}
+
+/// The start of the last `days` days, in Unix milliseconds.
+fn since_ms(days: u32) -> io::Result<u64> {
+    Ok(now_ms()?.saturating_sub(u64::from(days) * DAY_MS))
 }
 
 /// Reads the logs of each agent that has a default log location, and saves their hours in the

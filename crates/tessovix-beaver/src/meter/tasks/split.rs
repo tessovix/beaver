@@ -13,9 +13,13 @@ pub(super) fn walk(events: &[Event], commits: &[Commit], rework: &[bool], sums: 
             close(&mut open, &mut tail, rework.get(next).copied(), sums);
             next += 1;
         }
+        let start = || Task {
+            first_ms: event.ts_ms,
+            ..Task::default()
+        };
         if matches!(event.kind, Kind::Prompt) {
             if open.is_none() {
-                open = Some(Task::default());
+                open = Some(start());
                 tail = None;
             }
             continue;
@@ -23,8 +27,9 @@ pub(super) fn walk(events: &[Event], commits: &[Commit], rework: &[bool], sums: 
         let task = match (open.as_mut(), tail) {
             (Some(task), _) => task,
             (None, Some(index)) => &mut sums.passed[index].0,
-            (None, None) => open.insert(Task::default()),
+            (None, None) => open.insert(start()),
         };
+        task.last_ms = event.ts_ms;
         match event.kind {
             Kind::Request {
                 cost,

@@ -21,6 +21,7 @@ use crate::update;
 
 mod keep;
 pub mod nudge;
+pub mod saver;
 pub mod telemetry;
 #[cfg(test)]
 mod tests;
