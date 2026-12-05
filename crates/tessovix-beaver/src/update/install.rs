@@ -7,10 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::UpdateError;
-use super::digest::{
-    Asset, Hasher, MAX_DIGEST_BYTES, MAX_VERSION_BYTES, Version, hash_reader, parse_digest,
-    parse_version,
-};
+use super::digest::{Asset, Hasher, Version, hash_reader};
+use super::manifest::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES, verify_manifest};
 
 /// The largest program that Beaver installs: 64 MiB.
 pub const MAX_BINARY_BYTES: u64 = 64 * 1024 * 1024;
@@ -61,38 +59,44 @@ impl Outcome {
     }
 }
 
-fn read_small(fetch: &dyn Fetch, name: &str, limit: u64) -> Result<String, UpdateError> {
-    let mut text = String::new();
+fn read_small(fetch: &dyn Fetch, name: &str, limit: u64) -> Result<Vec<u8>, UpdateError> {
+    let mut bytes = Vec::new();
     fetch
         .open(name)?
         .take(limit + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|source| UpdateError::Download {
             name: name.to_owned(),
             source,
         })?;
-    Ok(text)
+    // One byte more than the limit shows a file that is too large.
+    if bytes.len() as u64 > limit {
+        return Err(UpdateError::BadManifest);
+    }
+    Ok(bytes)
 }
 
-/// The digest of the newest release if its version is higher than `local` and its digest differs
-/// from the digest of `exe`. Else `None`. The version stops a rollback to an old release. The
-/// digest is the check of the file.
+/// The signed SHA-256 of the newest release, if its version is higher than `local` and the
+/// SHA-256 differs from the hash of `exe`. Else `None`. The signature of `key` is checked first.
+/// The version stops a rollback to an old release.
 pub fn newest(
     exe: &Path,
     fetch: &dyn Fetch,
     asset: Asset,
     local: Version,
+    key: &[u8],
 ) -> Result<Option<String>, UpdateError> {
-    let remote_version = parse_version(&read_small(fetch, asset.version, MAX_VERSION_BYTES)?)?;
-    if remote_version <= local {
+    let manifest = read_small(fetch, asset.manifest, MAX_MANIFEST_BYTES)?;
+    let signature = read_small(fetch, asset.signature, MAX_SIGNATURE_BYTES)?;
+    let signature = String::from_utf8(signature).map_err(|_| UpdateError::BadSignature)?;
+    let signed = verify_manifest(&manifest, &signature, key, asset.binary)?;
+    if signed.version <= local {
         return Ok(None);
     }
-    let text = read_small(fetch, asset.digest, MAX_DIGEST_BYTES)?;
-    let remote = parse_digest(&text, asset.binary)?;
     let own = File::open(exe)
         .and_then(hash_reader)
         .map_err(UpdateError::ReadSelf)?;
-    Ok((own != remote).then_some(remote))
+    Ok((own != signed.sha256).then_some(signed.sha256))
 }
 
 /// Installs the newest release over `exe` if it is newer. The limit is [`MAX_BINARY_BYTES`].
@@ -101,9 +105,10 @@ pub fn update(
     fetch: &dyn Fetch,
     asset: Asset,
     local: Version,
+    key: &[u8],
     deadline: Instant,
 ) -> Result<Outcome, UpdateError> {
-    let Some(digest) = newest(exe, fetch, asset, local)? else {
+    let Some(digest) = newest(exe, fetch, asset, local, key)? else {
         return Ok(Outcome::UpToDate);
     };
     let kept = install(exe, fetch, asset, &digest, MAX_BINARY_BYTES, deadline)?;
