@@ -64,6 +64,25 @@ function showCompaction(report) {
       `Tokens before: ${count(compaction.tokens_before)}. Tokens after: ${count(compaction.tokens_after)}.`;
 }
 
+function showTasks(report) {
+  const tasks = report.detail?.tasks;
+  const rows = !tasks
+    ? [["Tasks", NOT_AVAILABLE]]
+    : [
+        ["Passed tasks (end with a commit)", count(tasks.passed)],
+        ["Cost of passed tasks", costText(tasks.passed_cost_usd)],
+        ["Median / mean cost of a passed task", `${costText(tasks.median_passed_cost_usd)} / ${costText(tasks.mean_passed_cost_usd)}`],
+        ["Tasks with no commit", `${count(tasks.no_commit)} (${costText(tasks.no_commit_cost_usd)})`],
+        ["Re-edits of a file from a commit of the last 24 h", count(tasks.re_edits)],
+        ["Failure loops in tasks", count(tasks.failure_loops)],
+        ["User interrupts", count(tasks.user_interrupts)],
+        ["Revert or fix-up commits", count(tasks.revert_or_fixup_commits)],
+        ["Passed tasks with a rework signal", count(tasks.passed_with_signal)],
+        ["Repositories / directories with no git data", `${count(tasks.repos)} / ${count(tasks.cwds_without_git_data)}`],
+      ];
+  table("breakdown-tasks", ["Task number", "Value"], rows);
+}
+
 // The number of the newest request. An older reply does not change the page.
 let breakdownNewest = 0;
 
@@ -78,6 +97,7 @@ async function loadBreakdown() {
     showParts(report);
     showTurns(report);
     showCompaction(report);
+    showTasks(report);
     const note = report.entry_cap_reached ? `WARNING: the entry limit was reached. ${report.note}` : report.note;
     byId("breakdown-note").textContent = note;
     byId("breakdown-body").hidden = false;
