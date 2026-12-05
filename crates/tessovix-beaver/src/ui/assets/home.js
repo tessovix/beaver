@@ -243,12 +243,15 @@ async function loadHome() {
   homeStatus("");
   homeKeyShown = null;
   loadConsent();
+  byId("home-steps-section").hidden = true;
+  byId("home-kpi-section").hidden = !token;
+  if (!token) return;
   const days = `days=${HOME_DAYS}`;
   const [providers, agents, summary, moneyResult] = await Promise.allSettled([
-    token ? api("/api/providers") : Promise.reject(new Error(NO_TOKEN)),
-    token ? api("/api/agents") : Promise.reject(new Error(NO_TOKEN)),
+    api("/api/providers"),
+    api("/api/agents"),
     api(`/api/summary?${days}`),
-    token ? api(`/api/money?${days}`) : Promise.reject(new Error(NO_TOKEN)),
+    api(`/api/money?${days}`),
   ]);
   if (number !== homeNewest) return;
   showKpi(summary.value, moneyResult.value, providers.value);
@@ -256,7 +259,7 @@ async function loadHome() {
   if (failed) {
     byId("home-steps-section").hidden = true;
     byId("home-connect").hidden = true;
-    homeStatus(token ? `Cannot show the steps: ${failed.reason.message}` : NO_TOKEN);
+    homeStatus(`Cannot show the steps: ${failed.reason.message}`);
     return;
   }
   showSteps(providers.value, agents.value);

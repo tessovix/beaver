@@ -96,10 +96,7 @@ function fillMoneyForm(report) {
 let moneyNewest = 0;
 
 async function loadMoney(refillForm) {
-  if (!token) {
-    moneyStatus(NO_TOKEN);
-    return;
-  }
+  if (!token) return;
   const number = ++moneyNewest;
   const days = new FormData(byId("money-filter")).get("days");
   moneyStatus("Reading the files…");

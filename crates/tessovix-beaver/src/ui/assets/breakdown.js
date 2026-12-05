@@ -68,10 +68,7 @@ function showCompaction(report) {
 let breakdownNewest = 0;
 
 async function loadBreakdown() {
-  if (!token) {
-    breakdownStatus(NO_TOKEN);
-    return;
-  }
+  if (!token) return;
   const number = ++breakdownNewest;
   const days = new FormData(byId("breakdown-filter")).get("days");
   breakdownStatus("Reading the files…");

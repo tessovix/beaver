@@ -219,10 +219,7 @@ function showProviders(view) {
 }
 
 async function loadProviders() {
-  if (!token) {
-    providersStatus(NO_TOKEN);
-    return;
-  }
+  if (!token) return;
   try {
     showProviders(await api("/api/providers"));
     byId("providers-body").hidden = false;

@@ -165,3 +165,4 @@ a { color: var(--text); }
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: 8px; }
 }
+#no-token { margin-bottom: 16px; }

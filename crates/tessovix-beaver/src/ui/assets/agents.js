@@ -103,10 +103,7 @@ function agentCard(agent, url) {
 
 async function loadAgents() {
   closePreview();
-  if (!token) {
-    agentsStatus(NO_TOKEN);
-    return;
-  }
+  if (!token) return;
   try {
     const list = await api("/api/agents");
     byId("agents-url").textContent = `A connected agent uses ${list.url}`;

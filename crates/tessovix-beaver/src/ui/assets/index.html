@@ -34,6 +34,14 @@
   <main>
     <noscript><p>This page needs JavaScript. You can also run <code>beaver meter</code>.</p></noscript>
 
+    <section id="no-token" class="card" aria-labelledby="no-token-title" hidden>
+      <h3 id="no-token-title">Open Beaver with its address</h3>
+      <p>This page needs the address that Beaver printed when it started. In the terminal where
+        you ran <code>beaver</code>, find the line that starts with <code>Beaver UI:</code> and
+        open that address. If you closed the terminal, stop Beaver and run <code>beaver</code>
+        again: it prints a new address.</p>
+    </section>
+
     <div id="view-home">
       <h2>Home</h2>
       <p class="hint">This page runs on this machine. The report stays on this machine.</p>
@@ -66,7 +74,7 @@
           </section>
         </details>
       </section>
-      <section>
+      <section id="home-kpi-section">
         <h3>Last 30 days</h3>
         <dl id="home-kpi" class="tiles"></dl>
       </section>
