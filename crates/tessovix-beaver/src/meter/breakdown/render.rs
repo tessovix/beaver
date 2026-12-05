@@ -4,9 +4,12 @@ use std::fmt::Write as _;
 
 use super::super::render::money;
 use super::super::tasks::TaskRow;
+use super::super::tasks::effort::EffortRow;
 use super::{Breakdown, ContentRow, Detail};
 
 const NOT_AVAILABLE: &str = "not available";
+const EFFORT_NOTE: &str =
+    "The effort levels are not an A/B test: harder tasks can get a higher effort.";
 
 /// The breakdown as indented JSON.
 pub fn to_json(breakdown: &Breakdown) -> Result<String, serde_json::Error> {
@@ -151,6 +154,37 @@ fn task_lines(out: &mut String, tasks: &TaskRow) {
         "repositories with git data: {}, working directories with no git data: {}",
         tasks.repos, tasks.cwds_without_git_data
     );
+    effort_lines(out, &tasks.by_effort);
+}
+
+fn effort_lines(out: &mut String, rows: &[EffortRow]) {
+    let _ = writeln!(
+        out,
+        "\n{:<10}{:>8}{:>11}{:>12}{:>12}{:>13}{:>16}",
+        "effort", "passed", "no commit", "median", "mean", "with signal", "output tokens"
+    );
+    for row in rows {
+        let share = row
+            .passed_with_signal_share
+            .map_or_else(|| "-".to_owned(), |share| format!("{:.0}%", share * 100.0));
+        let output = row
+            .mean_output_tokens
+            .map_or_else(|| "-".to_owned(), |tokens| tokens.to_string());
+        let _ = writeln!(
+            out,
+            "{:<10}{:>8}{:>11}{:>12}{:>12}{share:>13}{output:>16}",
+            row.effort,
+            row.passed,
+            row.no_commit,
+            money(row.median_passed_cost_usd),
+            money(row.mean_passed_cost_usd)
+        );
+    }
+    let _ = writeln!(
+        out,
+        "  median and mean: cost of a passed task. output tokens: mean of a passed task."
+    );
+    let _ = writeln!(out, "NOTE: {EFFORT_NOTE}");
 }
 
 fn content(out: &mut String, name: &str, row: &ContentRow) {

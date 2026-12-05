@@ -49,6 +49,7 @@ pub(super) fn request(message: &Value, session: &str, subagent: bool) -> Option<
         tokens,
         other_speed: false,
         many_iterations: false,
+        effort: None,
     })
 }
 

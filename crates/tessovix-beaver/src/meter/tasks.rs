@@ -11,11 +11,17 @@ use super::collect::{LOOP_FAILURES, Records};
 use super::summary::{Cost, cost_of};
 use super::trace::{Class, Item, Origin};
 use crate::price::Prices;
+use effort::{EffortRow, LEVELS, by_effort};
 use rework::{edit_index, is_re_edit, rework_flags};
+use split::walk;
 
+pub(super) mod effort;
 pub(super) mod git;
 mod rework;
+mod split;
 
+#[cfg(test)]
+mod effort_tests;
 #[cfg(test)]
 mod rework_tests;
 #[cfg(test)]
@@ -75,13 +81,19 @@ pub(super) struct TaskRow {
     pub(super) repos: u64,
     /// Working directories with no git data.
     pub(super) cwds_without_git_data: u64,
+    /// The task numbers of each effort level that has a task.
+    pub(super) by_effort: Vec<EffortRow>,
 }
 
 /// One event of a session in a repository.
 #[derive(Debug, Clone, Copy)]
 enum Kind {
     Prompt,
-    Request(Option<f64>),
+    Request {
+        cost: Option<f64>,
+        effort: Option<effort::Effort>,
+        output: u64,
+    },
     Interrupt,
     ReEdit,
     FailureLoop,
@@ -99,6 +111,9 @@ struct Task {
     requests: u64,
     cost: f64,
     signals: u64,
+    /// The cost of the requests of each effort level. `None`: no request of that level.
+    efforts: [Option<f64>; LEVELS],
+    output_tokens: u64,
 }
 
 /// The sums of all tasks.
@@ -106,8 +121,7 @@ struct Task {
 struct Sums {
     /// Passed tasks, and true if the commit that ends a task is a revert or a fix-up.
     passed: Vec<(Task, bool)>,
-    no_commit: u64,
-    no_commit_cost: f64,
+    no_commit: Vec<Task>,
     priced: bool,
     re_edits: u64,
     failure_loops: u64,
@@ -178,7 +192,11 @@ fn events<'a>(
                     }
                     let cost = cost_of(prices, request).map(Cost::total);
                     sums.priced |= cost.is_some();
-                    Kind::Request(cost)
+                    Kind::Request {
+                        cost,
+                        effort: request.effort,
+                        output: request.tokens.output(),
+                    }
                 }
                 Item::Call {
                     class,
@@ -220,79 +238,35 @@ fn group_of<'a>(origin: &'a Origin, git: &GitData) -> Option<(&'a str, usize)> {
     Some((origin.session.as_deref()?, *root))
 }
 
-/// Splits the events of one (session, repository) into tasks at the commits of the repository.
-/// Requests after a commit and before the next prompt count in the task that the commit ended.
-fn walk(events: &[Event], commits: &[Commit], rework: &[bool], sums: &mut Sums) {
-    let mut open: Option<Task> = None;
-    let mut tail: Option<usize> = None;
-    let mut next = 0;
-    for event in events {
-        while commits.get(next).is_some_and(|c| c.ts_ms < event.ts_ms) {
-            close(&mut open, &mut tail, rework.get(next).copied(), sums);
-            next += 1;
-        }
-        if matches!(event.kind, Kind::Prompt) {
-            if open.is_none() {
-                open = Some(Task::default());
-                tail = None;
-            }
-            continue;
-        }
-        let task = match (open.as_mut(), tail) {
-            (Some(task), _) => task,
-            (None, Some(index)) => &mut sums.passed[index].0,
-            (None, None) => open.insert(Task::default()),
-        };
-        match event.kind {
-            Kind::Request(cost) => {
-                task.requests += 1;
-                task.cost += cost.unwrap_or(0.0);
-            }
-            _ => task.signals += 1,
-        }
-    }
-    if next < commits.len() {
-        close(&mut open, &mut tail, rework.get(next).copied(), sums);
-    }
-    if let Some(task) = open.filter(|t| t.requests > 0) {
-        sums.no_commit += 1;
-        sums.no_commit_cost += task.cost;
-    }
-}
-
-/// Ends the open task at a commit. `rework`: the commit is a revert or a fix-up.
-fn close(open: &mut Option<Task>, tail: &mut Option<usize>, rework: Option<bool>, sums: &mut Sums) {
-    if let Some(task) = open.take().filter(|t| t.requests > 0) {
-        sums.passed.push((task, rework.unwrap_or(false)));
-        *tail = Some(sums.passed.len() - 1);
-    }
-}
-
 fn row(sums: Sums, reworked: u64, git: &GitData) -> TaskRow {
+    let signals: Vec<(&Task, bool)> = sums
+        .passed
+        .iter()
+        .map(|(task, flag)| (task, task.signals > 0 || *flag))
+        .collect();
     let mut costs: Vec<f64> = sums.passed.iter().map(|(task, _)| task.cost).collect();
     costs.sort_by(f64::total_cmp);
     let passed = costs.len() as u64;
     let total: f64 = costs.iter().sum();
+    let no_commit = sums.no_commit.len() as u64;
+    let no_commit_cost = sums.no_commit.iter().map(|task| task.cost).sum();
     let priced = |count: u64, usd: f64| (count == 0 || sums.priced).then_some(usd);
     let stat = |usd: f64| (passed > 0 && sums.priced).then_some(usd);
     TaskRow {
         passed,
-        no_commit: sums.no_commit,
+        no_commit,
         passed_cost_usd: priced(passed, total),
         median_passed_cost_usd: stat(median(&costs)),
         mean_passed_cost_usd: stat(total / passed.max(1) as f64),
-        no_commit_cost_usd: priced(sums.no_commit, sums.no_commit_cost),
+        no_commit_cost_usd: priced(no_commit, no_commit_cost),
         re_edits: sums.re_edits,
         failure_loops: sums.failure_loops,
         user_interrupts: sums.interrupts,
         revert_or_fixup_commits: reworked,
-        passed_with_signal: sums
-            .passed
-            .iter()
-            .filter(|(task, flag)| task.signals > 0 || *flag)
-            .count() as u64,
+        passed_with_signal: signals.iter().filter(|(_, signal)| *signal).count() as u64,
         repos: git.commits.len() as u64,
         cwds_without_git_data: git.without_data,
+        by_effort: by_effort(&signals, &sums.no_commit, sums.priced),
     }
 }
 

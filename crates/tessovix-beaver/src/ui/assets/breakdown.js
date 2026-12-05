@@ -83,6 +83,22 @@ function showTasks(report) {
   table("breakdown-tasks", ["Task number", "Value"], rows);
 }
 
+function showEffort(report) {
+  const rows = report.detail?.tasks?.by_effort;
+  const headers = ["Effort", "Passed tasks", "No-commit tasks", "Median / mean cost of a passed task", "Passed tasks with a rework signal", "Output tokens of a passed task (mean)"];
+  const lines = !rows
+    ? [["Effort levels", NOT_AVAILABLE, "-", "-", "-", "-"]]
+    : rows.map((row) => [
+        row.effort,
+        count(row.passed),
+        count(row.no_commit),
+        row.passed === 0 ? "-" : `${costText(row.median_passed_cost_usd)} / ${costText(row.mean_passed_cost_usd)}`,
+        row.passed_with_signal_share === null ? "-" : percent(row.passed_with_signal_share),
+        row.mean_output_tokens === null ? "-" : count(row.mean_output_tokens),
+      ]);
+  table("breakdown-effort", headers, lines);
+}
+
 // The number of the newest request. An older reply does not change the page.
 let breakdownNewest = 0;
 
@@ -98,6 +114,7 @@ async function loadBreakdown() {
     showTurns(report);
     showCompaction(report);
     showTasks(report);
+    showEffort(report);
     const note = report.entry_cap_reached ? `WARNING: the entry limit was reached. ${report.note}` : report.note;
     byId("breakdown-note").textContent = note;
     byId("breakdown-body").hidden = false;
