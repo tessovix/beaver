@@ -910,7 +910,8 @@ docker compose -f compose.yaml -f compose.agents.yaml up -d
 **Saved keys.** The two volumes keep `providers.json` and `master.key` after a restart. The
 command `docker compose down -v` deletes them.
 
-- `compose.yaml` does not pass `BEAVER_MASTER_KEY` to the container.
+- `compose.yaml` passes `BEAVER_MASTER_KEY` if you set it. If you do not set it, the master key is
+  the file `master.key` in the data volume.
 - A provider address with `localhost` or `127.0.0.1` means the container, not your machine.
 
 **Local engine.** Your machine has the name `host.docker.internal` in the container. For example,
