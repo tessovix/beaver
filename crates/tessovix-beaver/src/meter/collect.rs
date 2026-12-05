@@ -236,9 +236,9 @@ impl Collector {
     }
 
     /// Counts one entry, if the filter keeps it.
-    pub(super) fn add_entry(&mut self, entry: Entry) {
+    pub(super) fn add_entry(&mut self, mut entry: Entry) {
         let counted = self.filter.keeps(&entry);
-        if counted && !self.records.trace.add(entry.items, self.cap) {
+        if counted && !self.records.trace.add(&mut entry, self.cap) {
             self.records.cap_reached = true;
         }
         for event in entry.listing.into_iter().filter(|_| counted) {

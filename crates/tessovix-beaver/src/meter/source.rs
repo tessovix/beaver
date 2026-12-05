@@ -10,6 +10,7 @@ use super::collect::Records;
 use super::compare;
 use super::files::scan_with;
 use super::nudges::{self, Nudges};
+use super::tasks::{self, git};
 use super::{
     Breakdown, Compare, CompareError, Filter, LogFormat, Summary, breakdown, history, hours, scan,
     startup, summarize,
@@ -151,16 +152,21 @@ impl Source {
     }
 
     /// Reads the logs and computes the cost breakdown of the last `days` days. It does not use
-    /// the saved hours.
+    /// the saved hours. For the task groups, it runs `git log` in the working directories.
     ///
     /// Fails if no directory can be read, or if the system clock is before 1970.
     pub fn breakdown(&self, days: u32, project: Option<String>) -> io::Result<Breakdown> {
-        let filter = Filter {
-            since_ms: since_ms(days)?,
-            project,
-        };
+        let since_ms = since_ms(days)?;
+        let filter = Filter { since_ms, project };
         let records = scan_with(&self.dirs, filter, self.format, true)?;
-        Ok(breakdown(&records, &self.prices))
+        let mut result = breakdown(&records, &self.prices);
+        if result.detail.is_some() {
+            let cwds = git::cwds(&records.trace.origins);
+            let is_dir = |cwd: &str| Path::new(cwd).is_dir();
+            let data = git::load(&cwds, since_ms, git::run_git, is_dir);
+            result.set_tasks(tasks::summarize(&records, &self.prices, &data));
+        }
+        Ok(result)
     }
 }
 
