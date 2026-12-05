@@ -13,6 +13,8 @@ services:
     environment:
       BEAVER_PORT: "${BEAVER_PORT:-4000}"
       BEAVER_UI_PORT: "${BEAVER_UI_PORT:-4001}"
+      # Optional. Empty: Beaver keeps its own master.key in the data volume.
+      BEAVER_MASTER_KEY: "${BEAVER_MASTER_KEY:-}"
     volumes:
       - beaver-config:/home/beaver/.config/beaver
       - beaver-data:/home/beaver/.local/share/beaver
