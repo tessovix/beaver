@@ -40,6 +40,8 @@ impl Filter {
 #[derive(Debug)]
 pub(super) struct ToolUse {
     pub(super) name: String,
+    /// The program of a `Bash` command, never its arguments.
+    pub(super) program: Option<String>,
     /// False if only lines outside the filter hold the call. Its name is still necessary.
     pub(super) counted: bool,
 }
@@ -234,8 +236,8 @@ impl Collector {
         }
         match entry.body {
             Body::Assistant { request, tool_uses } => {
-                for (id, name) in tool_uses {
-                    self.add_tool_use(id, name, counted);
+                for (id, name, program) in tool_uses {
+                    self.add_tool_use(id, name, program, counted);
                 }
                 if let Some((key, mut data)) = request.filter(|_| counted) {
                     data.ts_ms = entry.ts_ms;
@@ -320,13 +322,14 @@ impl Collector {
         room && records.prompt_ids.insert(id)
     }
 
-    fn add_tool_use(&mut self, id: String, name: String, counted: bool) {
+    fn add_tool_use(&mut self, id: String, name: String, program: Option<String>, counted: bool) {
         let records = &mut self.records;
         if has_room(&records.tool_uses, &id, self.cap, &mut records.cap_reached) {
-            let call = records
-                .tool_uses
-                .entry(id)
-                .or_insert(ToolUse { name, counted });
+            let call = records.tool_uses.entry(id).or_insert(ToolUse {
+                name,
+                program,
+                counted,
+            });
             call.counted |= counted;
         }
     }

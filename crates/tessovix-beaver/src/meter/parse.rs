@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::carry::program;
 use super::quota::Quota;
 use super::startup::listings::{self, Event};
 use super::time::parse_utc_ms;
@@ -102,8 +103,8 @@ pub(super) enum Body {
     Assistant {
         /// Key (`message.id`, `requestId`) and data, if the line has usage.
         request: Option<((String, String), Request)>,
-        /// (id, name) of each tool call.
-        tool_uses: Vec<(String, String)>,
+        /// (id, name, program of a `Bash` command) of each tool call.
+        tool_uses: Vec<(String, String, Option<String>)>,
     },
     User {
         prompt: Option<Prompt>,
@@ -315,14 +316,15 @@ pub(super) fn is_type(block: &Value, kind: &str) -> bool {
     block.get("type").and_then(Value::as_str) == Some(kind)
 }
 
-/// (id, name) of each tool call block of a message.
-pub(super) fn tool_uses(message: &Value) -> Vec<(String, String)> {
+/// (id, name, program of a `Bash` command) of each tool call block of a message.
+pub(super) fn tool_uses(message: &Value) -> Vec<(String, String, Option<String>)> {
     blocks(message.get("content"))
         .filter(|b| is_type(b, "tool_use"))
         .filter_map(|b| {
             let id = b.get("id")?.as_str()?;
             let name = clean_name(b.get("name").and_then(Value::as_str));
-            Some((id.to_owned(), name))
+            let program = program::of_call(b, &name);
+            Some((id.to_owned(), name, program))
         })
         .collect()
 }

@@ -206,6 +206,6 @@ fn response_item(payload: &Value) -> Option<Body> {
     };
     Some(Body::Assistant {
         request: None,
-        tool_uses: vec![(id()?, clean_name(name))],
+        tool_uses: vec![(id()?, clean_name(name), None)],
     })
 }

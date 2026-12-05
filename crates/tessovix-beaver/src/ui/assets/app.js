@@ -257,6 +257,20 @@ function carry(report) {
     ]),
   );
   byId("carry-note").textContent = c ? c.note : "";
+  const b = c && c.bash_programs;
+  byId("bash-programs").hidden = !b;
+  table(
+    "bash-table",
+    ["Program", "Calls", "Result tokens (estimate)", "Results over 2,000 tokens", "Carry cost"],
+    (b ? b.rows : []).map((r) => [
+      r.name,
+      count(r.calls),
+      count(r.result_tokens),
+      count(r.large_results),
+      money(r.carry_cost_usd),
+    ]),
+  );
+  byId("bash-note").textContent = b ? b.note : "";
   table(
     "gaps-table",
     ["Gap", "Cold restarts", "Extra cost", "Share of the total cost"],

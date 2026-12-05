@@ -230,7 +230,7 @@ fn add_reply(
     let key_of = |call_id: &str| format!("{}\n{call_id}", message.id);
     let tool_uses = calls
         .iter()
-        .map(|c| (key_of(&c.id), c.name.clone()))
+        .map(|c| (key_of(&c.id), c.name.clone(), None))
         .collect();
     let results = calls
         .into_iter()

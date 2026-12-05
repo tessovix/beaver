@@ -190,7 +190,7 @@ fn call(data: &Value) -> Option<Body> {
     let id = text(data, "callId")?.to_owned();
     Some(Body::Assistant {
         request: None,
-        tool_uses: vec![(id, clean_name(text(data, "name")))],
+        tool_uses: vec![(id, clean_name(text(data, "name")), None)],
     })
 }
 

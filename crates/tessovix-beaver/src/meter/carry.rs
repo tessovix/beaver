@@ -20,13 +20,21 @@
 //! - Rows group by tool name. Built-in names stay. An MCP tool is `mcp tool`. Any other name
 //!   (a skill, a name that the meter does not know) is `other`.
 //!
-//! The output holds counts, USD, and fixed text. It holds no session id and no path.
+//! - The `Bash` row also shows by program (see `program`). A result with more than 2,000 tokens
+//!   is a large result.
+//!
+//! The output holds counts, USD, program names, and fixed text. It holds no session id, no path,
+//! and no command argument.
+
+mod bash;
+pub(super) mod program;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::Serialize;
 
+use self::bash::{BashPrograms, ProgramSums};
 use super::collect::Records;
 use super::parse::Request;
 use super::render::money;
@@ -39,6 +47,8 @@ const TOP_ROWS: usize = 10;
 const CHARS_PER_TOKEN: u64 = 4;
 /// Group name of the MCP tools.
 const MCP_GROUP: &str = "mcp tool";
+/// Group name of the shell tool.
+const BASH_GROUP: &str = "Bash";
 /// Group name of the tools that are not built in.
 const OTHER_GROUP: &str = "other";
 /// Prefix of the name of an MCP tool.
@@ -98,6 +108,9 @@ pub(super) struct Carry {
     /// Results whose entry request has no price.
     pub(super) unpriced_results: u64,
     pub(super) note: &'static str,
+    /// The `Bash` row by program. `None` if no `Bash` result has a cost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) bash_programs: Option<BashPrograms>,
 }
 
 /// The main requests of each session, in the fixed order. A session with no main request has no
@@ -177,15 +190,23 @@ struct Sum {
     remaining: u64,
 }
 
-/// A result of a session: time, characters, call id, group name.
-type Item<'a> = (u64, u64, &'a str, &'a str);
+/// A result of a session: time, characters, call id, group name, program of a `Bash` call.
+type Item<'a> = (u64, u64, &'a str, &'a str, Option<&'a str>);
 
 /// The results of the main lines, by session.
 fn results_by_session(records: &Records) -> BTreeMap<&str, Vec<Item<'_>>> {
     let mut results: BTreeMap<&str, Vec<Item>> = BTreeMap::new();
     for (id, result) in records.tool_results.iter().filter(|(_, r)| !r.subagent) {
-        let name = records.tool_uses.get(id).map_or("", |c| c.name.as_str());
-        let item = (result.ts_ms, result.chars, id.as_str(), group_name(name));
+        let call = records.tool_uses.get(id);
+        let name = call.map_or("", |c| c.name.as_str());
+        let program = call.and_then(|c| c.program.as_deref());
+        let item = (
+            result.ts_ms,
+            result.chars,
+            id.as_str(),
+            group_name(name),
+            program,
+        );
         results.entry(&result.session).or_default().push(item);
     }
     results
@@ -196,6 +217,7 @@ fn results_by_session(records: &Records) -> BTreeMap<&str, Vec<Item<'_>>> {
 pub(super) fn of_records(records: &Records, prices: &Prices, total_cost_usd: f64) -> Option<Carry> {
     let sessions = main_sessions(records);
     let mut groups: BTreeMap<&str, Sum> = BTreeMap::new();
+    let mut programs = ProgramSums::default();
     let mut unpriced = 0;
     for (session, mut list) in results_by_session(records) {
         let Some(main) = sessions.get(session) else {
@@ -204,7 +226,7 @@ pub(super) fn of_records(records: &Records, prices: &Prices, total_cost_usd: f64
         // The id makes the order total, so the sum of floats is the same in each run.
         list.sort_unstable();
         let (next, mix) = (next_resets(main), share_1h(main));
-        for (ts_ms, chars, _, group) in list {
+        for (ts_ms, chars, _, group, program) in list {
             let tokens = chars / CHARS_PER_TOKEN;
             let entry = main.partition_point(|r| r.ts_ms <= ts_ms);
             let Some(request) = main.get(entry).filter(|_| tokens > 0) else {
@@ -219,10 +241,14 @@ pub(super) fn of_records(records: &Records, prices: &Prices, total_cost_usd: f64
             };
             let remaining = (next[entry] - entry - 1) as u64;
             let per_million = write_price(&price, mix) + remaining as f64 * price.cache_read;
+            let usd = tokens as f64 * per_million / 1_000_000.0;
+            if group == BASH_GROUP {
+                programs.add(program, tokens, usd);
+            }
             let sum = groups.entry(group).or_default();
             sum.calls += 1;
             sum.tokens += tokens;
-            sum.usd += tokens as f64 * per_million / 1_000_000.0;
+            sum.usd += usd;
             sum.remaining += remaining;
         }
     }
@@ -257,6 +283,7 @@ pub(super) fn of_records(records: &Records, prices: &Prices, total_cost_usd: f64
         share_of_cost: (total_cost_usd > 0.0).then(|| total_usd / total_cost_usd),
         unpriced_results: unpriced,
         note: NOTE,
+        bash_programs: programs.finish(),
     })
 }
 
@@ -284,6 +311,7 @@ pub(super) fn section(out: &mut String, carry: Option<&Carry>) {
     }
     let _ = writeln!(out, ", results without price: {}", c.unpriced_results);
     let _ = writeln!(out, "{}", c.note);
+    bash::section(out, c.bash_programs.as_ref());
 }
 
 #[cfg(test)]
