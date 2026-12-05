@@ -5,17 +5,21 @@ description: Give a small, self-contained, checkable task (tests, docs, summarie
 
 # Delegate a task with Beaver
 
-Use `beaver-delegate` for a task that meets all of these:
+Delegation has a cost for you: the task text, the reply that you read, and the check. A small
+task saves nothing. Use `beaver-delegate` only if you expect an output of about 1,500 tokens or
+more, or a job that you repeat many times (for example tests for ten functions), and the task
+meets all of these:
 
 - The task is self-contained: the model sees only the task text and the files that you name.
 - You can check the reply with a test, a compiler, or a short read.
 - The files have no secret and no private data. The provider can keep the data.
 
-Good tasks: unit tests for one function, doc comments, a summary of a file, a bulk rename plan,
-boilerplate, a first draft of a commit message.
+Good tasks: unit tests for many functions, doc comments for a whole file, a summary of a long file,
+a bulk rename plan, boilerplate in bulk, a first draft of a long document.
 
 Do not delegate: a design decision, a security review, a change that needs the whole repository,
-a task with a secret, or a task that is faster to write than to explain.
+a task with a secret, a task with a small output (a function, a short note, a commit message),
+or a task that is faster to write than to explain.
 
 ## Steps
 
