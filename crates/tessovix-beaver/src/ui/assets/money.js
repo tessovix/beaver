@@ -8,6 +8,7 @@ const SAVED_NAMES = {
   cheaper_provider: "Cheaper provider (proxy)",
   subscription: "Subscription",
   beaver_saver: "Beaver saver",
+  subagent_shadow: "Subagent on a cheaper model (shadow)",
 };
 const SCRIPT_NAMES = {
   latin: "Latin (such as English)",

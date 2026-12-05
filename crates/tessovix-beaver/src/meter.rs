@@ -20,6 +20,7 @@ mod parse;
 mod quota;
 mod render;
 mod rows;
+mod shadow;
 mod source;
 mod startup;
 mod summary;
