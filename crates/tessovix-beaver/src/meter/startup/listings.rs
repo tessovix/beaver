@@ -245,7 +245,7 @@ pub(in crate::meter) fn unused_listings(
 }
 
 /// The number with a comma between each group of three digits.
-fn with_commas(n: u64) -> String {
+pub(in crate::meter) fn with_commas(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, digit) in digits.chars().enumerate() {

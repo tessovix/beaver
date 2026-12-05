@@ -4,6 +4,7 @@
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
+use super::bash::{LARGE_RESULT_TOKENS, ProgramSums};
 use super::of_records;
 use crate::meter::render::{to_json, to_text};
 use crate::meter::summary::summarize;
@@ -204,4 +205,133 @@ fn the_output_holds_no_session_id_and_no_path() {
         assert!(!output.contains("SESSION-ID"), "{output}");
         assert!(!output.contains("/work"), "{output}");
     }
+}
+
+/// A `Bash` call with the command `command`.
+fn bash_use(session: &str, id: &str, command: &str) -> Value {
+    let mut line = tool_use(session, id, "Bash");
+    line["message"]["content"][0]["input"] = json!({"command": command});
+    line
+}
+
+/// Bash calls of three programs and one Read call. The results come after r0.
+fn program_lines() -> Vec<Value> {
+    vec![
+        request("s", "r0", SONNET, 0, 10_000),
+        bash_use("s", "c1", "cat SECRET-FILE-MARKER.txt"),
+        result("s", "c1", 1, 40_000),
+        bash_use("s", "c2", "cd /work/x && git diff HEAD"),
+        result("s", "c2", 2, 8_000),
+        bash_use("s", "c3", "TOKEN=sk-FAKE-MARKER cat b"),
+        result("s", "c3", 3, 4_000),
+        tool_use("s", "c4", "Bash"),
+        result("s", "c4", 4, 400),
+        tool_use("s", "c5", "Read"),
+        result("s", "c5", 5, 4_000),
+        request("s", "r1", SONNET, 10, 10_000),
+        request("s", "r2", SONNET, 20, 10_000),
+    ]
+}
+
+#[test]
+fn the_bash_row_shows_by_program_and_the_rows_add_up() {
+    let c = carry(&program_lines()).expect("carry");
+    let bash = c.rows.iter().find(|r| r.name == "Bash").expect("bash row");
+    let programs = c.bash_programs.as_ref().expect("programs");
+    let got: Vec<(&str, u64, u64, u64)> = programs
+        .rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.calls, r.result_tokens, r.large_results))
+        .collect();
+    // A call with no command goes to `other`, which is always the last row.
+    assert_eq!(
+        got,
+        [
+            ("cat", 2, 11_000, 1),
+            ("git diff", 1, 2_000, 0),
+            ("other", 1, 100, 0)
+        ]
+    );
+    let usd: f64 = programs.rows.iter().map(|r| r.carry_cost_usd).sum();
+    assert!(close(usd, bash.carry_cost_usd), "{usd}");
+    let calls: u64 = programs.rows.iter().map(|r| r.calls).sum();
+    assert_eq!(calls, bash.calls);
+}
+
+#[test]
+fn no_bash_result_gives_no_program_block() {
+    let lines = [
+        request("s", "r0", SONNET, 0, 1_000),
+        tool_use("s", "c1", "Read"),
+        result("s", "c1", 1, 4_000),
+        request("s", "r1", SONNET, 10, 1_000),
+    ];
+    let c = carry(&lines).expect("carry");
+    assert!(c.bash_programs.is_none());
+    let json = serde_json::to_string(&c).expect("json");
+    assert!(!json.contains("bash_programs"), "{json}");
+}
+
+#[test]
+fn the_program_block_holds_no_argument() {
+    let s = summarize(&collect(&program_lines()), &prices());
+    let json = to_json(&s).expect("json");
+    let text = to_text(&s, &TimeZone::UTC);
+    assert!(json.contains("\"bash_programs\""));
+    assert!(text.contains("Bash by program (estimate):"));
+    assert!(text.contains("results over 2,000 tokens"));
+    assert!(text.contains("Beaver does not change any file."));
+    for output in [json, text] {
+        assert!(!output.contains("MARKER"), "{output}");
+        assert!(!output.contains("HEAD"), "{output}");
+    }
+}
+
+#[test]
+fn the_top_eight_programs_stay_and_the_rest_is_other() {
+    let names: Vec<String> = (0..12).map(|i| format!("p{i:02}")).collect();
+    let mut sums = ProgramSums::default();
+    for (i, name) in names.iter().enumerate() {
+        sums.add(Some(name), 10, i as f64);
+    }
+    sums.add(Some("other"), 1, 0.5);
+    sums.add(None, 1, 0.25);
+    let rows = sums.finish().expect("rows").rows;
+    let got: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        got,
+        [
+            "p11", "p10", "p09", "p08", "p07", "p06", "p05", "p04", "other"
+        ]
+    );
+    // The rest: p00 to p03 (0 + 1 + 2 + 3) and the two `other` results.
+    assert!(
+        close(rows[8].carry_cost_usd, 6.75),
+        "{}",
+        rows[8].carry_cost_usd
+    );
+    assert_eq!((rows[8].calls, rows[8].result_tokens), (6, 42));
+}
+
+#[test]
+fn a_new_name_after_the_limit_goes_to_other() {
+    let names: Vec<String> = (0..201).map(|i| format!("p{i:03}")).collect();
+    let mut sums = ProgramSums::default();
+    for name in &names {
+        sums.add(Some(name), 1, 0.0);
+    }
+    sums.add(Some("p000"), 1, 0.0);
+    let rows = sums.finish().expect("rows").rows;
+    let other = rows.last().expect("other");
+    assert_eq!((other.name.as_str(), other.calls), ("other", 193));
+}
+
+#[test]
+fn a_large_result_has_more_than_the_limit() {
+    let mut sums = ProgramSums::default();
+    sums.add(Some("cat"), LARGE_RESULT_TOKENS, 0.0);
+    sums.add(Some("cat"), LARGE_RESULT_TOKENS + 1, 0.0);
+    let rows = sums.finish().expect("rows").rows;
+    assert_eq!(rows[0].large_results, 1);
+    assert!(ProgramSums::default().finish().is_none());
 }

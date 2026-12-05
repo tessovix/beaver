@@ -277,3 +277,16 @@ fn unused_listings_keep_clean_names_and_a_group_cap() {
     assert_eq!(kept[0]["largest_unused"], json!(["ok"]));
     assert_eq!(got["unused_listings"]["unused_tokens"], 9);
 }
+
+#[test]
+fn bash_programs_keep_clean_names_and_a_row_cap() {
+    let mut rows: Vec<_> = (0..12).map(|n| json!({"name": format!("p{n}")})).collect();
+    rows.insert(0, json!({"name": "b\u{1b}ad"}));
+    let summary = json!({"carry": {"rows": [], "bash_programs": {"rows": rows, "note": "n"}}});
+    let text = super::compose(&summary, 7, &crate::delegate::Summary::default(), None);
+    let got: Value = serde_json::from_str(&text).unwrap();
+    let kept = got["carry"]["bash_programs"]["rows"].as_array().unwrap();
+    assert_eq!(kept.len(), 9);
+    assert_eq!(kept[0]["name"], "p0");
+    assert_eq!(got["carry"]["bash_programs"]["note"], "n");
+}

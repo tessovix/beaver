@@ -1,8 +1,8 @@
 //! The tool `beaver-stats`: the numbers of `beaver meter` and the delegation numbers of
 //! `beaver report`, for the last days. It reads the meter and the delegation records only.
 //!
-//! The output holds counts, USD, token numbers, model names, names of tools and MCP servers, and
-//! fixed text. It holds no prompt, reply, path, session id, project name, or key.
+//! The output holds counts, USD, token numbers, model names, names of tools, MCP servers and
+//! programs, and fixed text. It holds no prompt, reply, path, session id, project name, or key.
 
 use std::path::Path;
 
@@ -21,6 +21,8 @@ const MAX_MODELS: usize = 10;
 const MAX_TOOLS: usize = 15;
 /// Most groups of the unused skills and agents that the output shows.
 const MAX_LISTING_GROUPS: usize = 15;
+/// Most rows of the `Bash` carry cost by program.
+const MAX_PROGRAM_ROWS: usize = 9;
 /// The longest name that the output shows.
 const MAX_NAME_CHARS: usize = 100;
 /// The meter keys that the output copies, in this order.
@@ -157,6 +159,15 @@ fn compose(
     }
     if let Some(listings) = out.get_mut("unused_listings") {
         clean_listings(listings);
+    }
+    if let Some(programs) = out
+        .get_mut("carry")
+        .and_then(|c| c.get_mut("bash_programs"))
+    {
+        clean_field(programs, "rows", "name");
+        if let Some(Value::Array(rows)) = programs.get_mut("rows") {
+            rows.truncate(MAX_PROGRAM_ROWS);
+        }
     }
     // The records have no date filter, so these numbers cover all time.
     out.insert(
