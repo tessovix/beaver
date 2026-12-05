@@ -240,11 +240,13 @@ impl Collector {
                 }
             }
             Body::User { prompt, results } if counted => {
+                for (id, mut result) in results {
+                    result.ts_ms = entry.ts_ms;
+                    result.session.clone_from(&entry.session);
+                    self.add_tool_result(id, result);
+                }
                 if let Some(prompt) = prompt {
                     self.add_prompt(entry.session, prompt);
-                }
-                for (id, result) in results {
-                    self.add_tool_result(id, result);
                 }
             }
             Body::User { .. } => {}

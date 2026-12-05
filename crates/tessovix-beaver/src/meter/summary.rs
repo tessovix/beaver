@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::carry;
 use super::collect::Records;
+use super::gaps;
 use super::hours;
 use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
@@ -11,7 +13,7 @@ use super::startup;
 use crate::price::{Price, Prices, Seller};
 
 /// A 1 hour cache write costs this number of times the input price.
-const WRITE_1H_FACTOR: f64 = 2.0;
+pub(super) const WRITE_1H_FACTOR: f64 = 2.0;
 const TOP_SESSIONS: usize = 10;
 const SESSION_ID_CHARS: usize = 8;
 const CHARS_PER_TOKEN: u64 = 4;
@@ -194,6 +196,8 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         history_note: None,
         startup: startup::of_records(records, prices, all.total_usd()),
         unused_mcp: None,
+        carry: carry::of_records(records, prices, all.total_usd()),
+        idle_gaps: gaps::of_records(records, prices, all.total_usd()),
         note: format.note(),
     }
 }

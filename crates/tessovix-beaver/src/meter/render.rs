@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 
 use jiff::tz::TimeZone;
 
+use super::carry;
+use super::gaps;
 use super::heatmap;
 use super::parse::UNKNOWN;
 use super::rows::{Group, Summary};
@@ -23,6 +25,8 @@ pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     groups(&mut out, summary);
     startup::section(&mut out, summary.startup.as_ref());
     startup::unused_section(&mut out, summary.unused_mcp.as_ref());
+    carry::section(&mut out, summary.carry.as_ref());
+    gaps::section(&mut out, summary.idle_gaps.as_ref());
     shadow(&mut out, summary);
     sessions(&mut out, summary);
     tools(&mut out, summary);

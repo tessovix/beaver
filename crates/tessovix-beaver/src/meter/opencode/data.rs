@@ -86,5 +86,6 @@ fn result(state: &Value) -> Option<ToolResult> {
     Some(ToolResult {
         is_error,
         chars: text_chars(state.get("content")).saturating_add(chars),
+        ..ToolResult::default()
     })
 }

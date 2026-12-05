@@ -194,6 +194,7 @@ fn response_item(payload: &Value) -> Option<Body> {
             let result = ToolResult {
                 is_error: false,
                 chars: text_chars(payload.get("output")),
+                ..ToolResult::default()
             };
             return Some(Body::User {
                 prompt: None,

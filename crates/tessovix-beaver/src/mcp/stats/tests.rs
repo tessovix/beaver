@@ -132,3 +132,39 @@ fn the_lists_have_a_cap() {
     assert_eq!(got["models"].as_array().unwrap().len(), 10);
     assert_eq!(got["tools"].as_array().unwrap().len(), 15);
 }
+
+#[test]
+fn the_carry_cost_and_the_idle_gaps_are_in_the_output() {
+    let tmp = TempDir::new();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let request = |id: &str, seconds: u64, read: u64| {
+        json!({"type": "assistant", "sessionId": FAKE_SESSION, "requestId": id,
+            "timestamp": format_utc(now + seconds), "cwd": FAKE_PATH,
+            "message": {"id": id, "model": "claude-sonnet-4",
+                "content": [{"type": "tool_use", "id": "t", "name": "Bash", "input": {}}],
+                "usage": {"input_tokens": 0, "cache_read_input_tokens": read,
+                    "cache_creation_input_tokens": 100_000 - read}}})
+        .to_string()
+    };
+    let result = json!({"type": "user", "sessionId": FAKE_SESSION,
+        "timestamp": format_utc(now + 1), "cwd": FAKE_PATH,
+        "message": {"role": "user", "content": [{"type": "tool_result",
+            "tool_use_id": "t", "content": "x".repeat(4000)}]}})
+    .to_string();
+    let lines = [request("a", 0, 0), result, request("b", 600, 1_000)];
+    let dir = tmp.0.join("logs");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("s.jsonl"), lines.join("\n")).unwrap();
+    let source = Source::new(vec![dir], Prices::default());
+    let text = stats(&source, &tmp.0.join("delegations.jsonl"), 7).unwrap();
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(got["carry"]["rows"][0]["name"], "Bash");
+    assert_eq!(got["idle_gaps"]["bands"][0]["restarts"], 1);
+    for secret in [FAKE_PATH, FAKE_SESSION] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+    assert!(text.len() < 6 * 1024);
+}
