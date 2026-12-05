@@ -292,3 +292,23 @@ fn setup_uses_the_port_of_the_settings_and_removes_with_a_url() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
 }
+
+#[test]
+fn update_does_not_change_a_developer_build() {
+    let home = Home::new();
+    let mut command = home.command();
+    // The test program is in a `target` directory. The address cannot be reached.
+    command
+        .args(["update", "--check"])
+        .env("TVX_DL_BASE", "http://127.0.0.1:9");
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let linux_x86_64 = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+    let want = if linux_x86_64 {
+        "target directory"
+    } else {
+        "installer"
+    };
+    assert!(text.contains(want), "{text}");
+}

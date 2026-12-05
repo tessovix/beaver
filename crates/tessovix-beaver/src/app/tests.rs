@@ -57,3 +57,22 @@ fn one_local_value_alone_is_an_error() {
     let fixed = local_source(Some("http://h".to_owned()), Some("m".to_owned())).unwrap();
     assert!(matches!(fixed, LocalSource::Fixed(Some(_))));
 }
+
+#[test]
+fn the_automatic_update_fails_closed_on_a_bad_settings_file() {
+    use crate::settings::SettingsError;
+    assert!(auto_from(Ok(None)));
+    assert!(auto_from(Ok(Some(Settings::default()))));
+    let mut off = Settings::default();
+    off.update.auto = false;
+    assert!(!auto_from(Ok(Some(off))));
+    assert!(!auto_from(Err(SettingsError::TooLarge)));
+    assert!(!auto_from(Err(SettingsError::Parse { line: 1, column: 1 })));
+    let dir = std::env::temp_dir().join(format!("beaver-auto-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.json");
+    assert!(auto_from(Settings::read(&file)));
+    std::fs::write(&file, "not json").unwrap();
+    assert!(!auto_from(Settings::read(&file)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

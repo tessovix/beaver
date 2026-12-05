@@ -41,7 +41,7 @@ async fn get_shows_the_settings_and_a_stopped_proxy() {
     let view = ok(rig.get("/api/settings").await).await;
     assert_eq!(
         view["settings"],
-        json!({"port": rig.proxy_port, "ui_port": rig.port, "local": null, "money": no_money()})
+        json!({"port": rig.proxy_port, "ui_port": rig.port, "local": null, "money": no_money(), "update": {"auto": true}})
     );
     assert_eq!(
         view["ui"],
@@ -58,7 +58,7 @@ async fn post_saves_the_settings() {
     let rig = Rig::start().await;
     let port = free_port().await;
     let local = json!({"url": "http://127.0.0.1:8081", "model": "m"});
-    let new = json!({"port": port, "ui_port": 5999, "local": local, "money": no_money()});
+    let new = json!({"port": port, "ui_port": 5999, "local": local, "money": no_money(), "update": {"auto": true}});
     let view = ok(rig.post("/api/settings", &new).await).await;
     assert_eq!(view["settings"], new);
     // The page keeps its port until a restart.

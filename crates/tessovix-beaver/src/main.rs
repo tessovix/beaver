@@ -1,8 +1,9 @@
 //! `beaver` command line. With no command, it runs the proxy and the web page. The commands are
-//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart` and `mcp`.
+//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update` and `mcp`.
 
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -12,7 +13,7 @@ use tessovix_beaver::ports::MIN_PORT;
 use tessovix_beaver::price::Prices;
 use tessovix_beaver::report::Report;
 use tessovix_beaver::setup::Agent;
-use tessovix_beaver::{app, delegate, mcp, meter};
+use tessovix_beaver::{app, delegate, mcp, meter, update};
 
 #[derive(Parser)]
 #[command(
@@ -116,6 +117,12 @@ enum Cmd {
         #[arg(value_enum)]
         action: Toggle,
     },
+    /// Update Beaver to the newest release.
+    Update {
+        /// Only say if a newer release exists.
+        #[arg(long)]
+        check: bool,
+    },
     /// Run the MCP server of delegation on standard input and output.
     Mcp,
 }
@@ -130,8 +137,22 @@ enum Toggle {
     Off,
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// The wait for the tasks that block, such as the update, when Beaver stops.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
+
+fn main() -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("cannot start the runtime")?;
+    let result = runtime.block_on(run());
+    // The default drop waits for each blocking task: an update that waits for the network would
+    // keep Beaver alive.
+    runtime.shutdown_timeout(SHUTDOWN_WAIT);
+    result
+}
+
+async fn run() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -171,6 +192,10 @@ async fn main() -> Result<()> {
             json,
         } => meter_cmd(meter_source(agent, dir)?, days, project, breakdown, json),
         Cmd::Ui { listen, no_open } => app::page(listen, !no_open).await,
+        Cmd::Update { check } => {
+            println!("{}", update::command(check).await?);
+            Ok(())
+        }
         Cmd::Mcp => mcp_cmd().await,
     }
 }

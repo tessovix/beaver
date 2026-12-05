@@ -15,9 +15,10 @@ use crate::ports::{self, Override, PROXY_PORT_VAR, UI_PORT_VAR, effective, local
 use crate::price::Prices;
 use crate::providers::Store;
 use crate::serve::{self, LocalBackend, LocalSource};
-use crate::settings::{Settings, settings_path};
+use crate::settings::{Settings, SettingsError, settings_path};
 use crate::setup::{self, Agent};
 use crate::ui::{self, Machine, RunInfo};
+use crate::update;
 
 mod keep;
 #[cfg(test)]
@@ -96,6 +97,23 @@ pub fn set_autostart(on: bool) -> Result<String> {
     autostart::set(on)
 }
 
+/// The setting `update.auto`. A missing file means on. A file that Beaver cannot read or check
+/// means off: fail closed.
+pub(crate) fn auto_update_setting() -> bool {
+    match settings_file() {
+        Ok(path) => auto_from(Settings::read(&path)),
+        Err(_) => true,
+    }
+}
+
+fn auto_from(read: Result<Option<Settings>, SettingsError>) -> bool {
+    match read {
+        Ok(None) => true,
+        Ok(Some(settings)) => settings.update.auto,
+        Err(_) => false,
+    }
+}
+
 /// The local model of the proxy: the flags fix it; without flags, the settings file gives it.
 fn local_source(url: Option<String>, model: Option<String>) -> Result<LocalSource> {
     if url.is_some() != model.is_some() {
@@ -125,6 +143,7 @@ pub async fn serve(
         }),
     };
     keep::spawn_history_save();
+    update::spawn_auto(auto_update_setting(), &place);
     serve::run(&listen, profile, local, place.is_container()).await
 }
 
@@ -170,6 +189,7 @@ pub async fn page(listen: Option<String>, browser: bool) -> Result<()> {
     };
     // A container has no browser.
     let browser = browser && !place.is_container();
+    update::spawn_auto(auto_from(Settings::read(&path)), &place);
     let machine = Machine::system(path, place);
     ui::serve(listener, browser, page_source(), machine, run).await
 }
@@ -224,6 +244,7 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
     };
     // A container has no browser.
     let browser = browser && !container;
+    update::spawn_auto(settings.update.auto, &place);
     let machine = Machine::system(path, place);
     let page = ui::serve(page, browser, page_source(), machine, run);
     let Some((listener, router)) = proxy else {

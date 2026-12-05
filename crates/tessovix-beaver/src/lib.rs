@@ -20,4 +20,5 @@ pub mod serve;
 pub mod settings;
 pub mod setup;
 pub mod ui;
+pub mod update;
 pub mod usage;
