@@ -1,7 +1,7 @@
 {
   "name": "beaver",
-  "version": "0.0.4",
-  "description": "Give a task to a model of a provider that you saved in Beaver. Shows a notice when the context is costly.",
+  "version": "0.0.3",
+  "description": "Give a task to a model of a provider that you saved in Beaver.",
   "author": {
     "name": "Tessovix"
   },
