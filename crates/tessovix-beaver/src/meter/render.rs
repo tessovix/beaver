@@ -20,6 +20,7 @@ pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     totals(&mut out, summary);
     token_types(&mut out, summary);
     groups(&mut out, summary);
+    shadow(&mut out, summary);
     sessions(&mut out, summary);
     tools(&mut out, summary);
     heatmap::section(&mut out, &summary.hours, zone);
@@ -104,6 +105,42 @@ fn group_table<'a>(
             percent(g.cache_hit_share)
         );
     }
+}
+
+/// The shadow of the subagents: a calculation only.
+fn shadow(out: &mut String, s: &Summary) {
+    let Some(shadow) = &s.subagent_shadow else {
+        return;
+    };
+    let _ = writeln!(
+        out,
+        "\nsubagent shadow (cheaper model){:>12}{:>14}{:>14}{:>14}",
+        "requests", "actual", "shadow", "difference"
+    );
+    for r in &shadow.rows {
+        let _ = writeln!(
+            out,
+            "{:<32}{:>12}{:>14}{:>14}{:>14}",
+            format!("{} -> {}", r.from, r.to),
+            r.requests,
+            money(Some(r.actual_usd)),
+            money(Some(r.shadow_usd)),
+            money(Some(r.difference_usd))
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{:<32}{:>12}{:>14}{:>14}{:>14}",
+        "total",
+        shadow.requests,
+        money(Some(shadow.actual_usd)),
+        money(Some(shadow.shadow_usd)),
+        money(Some(shadow.difference_usd))
+    );
+    if shadow.skipped_requests > 0 {
+        let _ = writeln!(out, "skipped (no price): {}", shadow.skipped_requests);
+    }
+    let _ = writeln!(out, "NOTE: {}", shadow.note);
 }
 
 fn sessions(out: &mut String, s: &Summary) {

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::manage::{Failure, Shared, blocking, require_token};
 use crate::delegate::records_path;
 use crate::meter::Source;
-use crate::money::{DAY_MS, Report, Tally, for_each_line};
+use crate::money::{DAY_MS, Report, Saved, Tally, for_each_line};
 use crate::paths::default_profile_path;
 use crate::price::Prices;
 
@@ -100,13 +100,17 @@ fn compute(state: &MoneyState, days: u32, now_ms: u64) -> Result<Reply, Failure>
         .map_err(unreadable)?;
     }
     // The logs of the agent can be missing: the list value is then unknown.
-    let logs = state
+    let summary = state
         .source
         .report(days, None)
         .inspect_err(|e| tracing::warn!(error = %e.kind(), "cannot read the session logs"))
-        .ok()
-        .map(|summary| summary.list_value());
-    let report = tally.finish(days, logs, reference, settings.money.monthly_fee_usd);
+        .ok();
+    let logs = summary.as_ref().map(|summary| summary.list_value());
+    let mut report = tally.finish(days, logs, reference, settings.money.monthly_fee_usd);
+    let shadow = summary
+        .as_ref()
+        .and_then(|summary| summary.shadow_difference());
+    report.saved.push(Saved::subagent_shadow(shadow));
     let reference_models = prices.names().map(str::to_owned).collect();
     Ok(Reply {
         report,

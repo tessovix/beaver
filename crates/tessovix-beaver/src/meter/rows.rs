@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::quota::Quota;
+use super::shadow::SubagentShadow;
 
 #[derive(Debug, Serialize)]
 pub(super) struct Totals {
@@ -83,6 +84,9 @@ pub struct Summary {
     pub(super) models: Vec<ModelRow>,
     pub(super) main: Group,
     pub(super) subagents: Group,
+    /// What the subagent requests would cost on a cheaper model. A calculation only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) subagent_shadow: Option<SubagentShadow>,
     pub(super) top_sessions: Vec<SessionRow>,
     pub(super) tools: Vec<ToolRow>,
     /// `None` if the logs do not record a failed tool call.
@@ -120,6 +124,15 @@ impl Summary {
     /// The list value of the logs in USD, and the requests that have no price.
     pub fn list_value(&self) -> (f64, u64) {
         (self.totals.cost_usd, self.totals.unpriced_requests)
+    }
+}
+
+impl Summary {
+    /// The shadow difference in USD and its requests: subagent cost minus the cost on a cheaper
+    /// model. `None` if no subagent request has a cheaper model.
+    pub fn shadow_difference(&self) -> Option<(f64, u64)> {
+        let shadow = self.subagent_shadow.as_ref()?;
+        Some((shadow.difference_usd, shadow.requests))
     }
 }
 
