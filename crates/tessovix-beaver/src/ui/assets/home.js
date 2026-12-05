@@ -1,0 +1,182 @@
+// The Home view: 3 steps, the address of the proxy, and the numbers of the last 30 days.
+// Names in the JSON come from files: put them in text nodes only.
+"use strict";
+
+const HOME_DAYS = 30;
+const HOME_STEPS = [
+  ["Add a provider", "Save the address and the key of a provider.", "providers", "Open Providers"],
+  ["Make a Beaver key", "Your agent uses this key for the proxy.", "key", "Go to Connect"],
+  ["Connect an agent", "Beaver writes the proxy address in the file of the agent.", "agents",
+    "Open Agents"],
+];
+
+const homeStatus = (text) => (byId("home-status").textContent = text);
+
+function stepItem([title, hint, view, label], done) {
+  const item = element("li", undefined, done ? "step done" : "step");
+  const mark = element("span", done ? "Done" : "To do", done ? "mark ok" : "mark");
+  const text = element("div");
+  text.append(element("strong", title), element("p", hint, "hint"));
+  item.append(mark, text);
+  if (!done) {
+    const open = element("button", label);
+    open.type = "button";
+    open.setAttribute("aria-label", `${label} for the step: ${title}`);
+    open.addEventListener("click", () => {
+      if (view === "key") byId("home-key-button")?.focus();
+      else showView(view);
+    });
+    item.append(open);
+  }
+  return item;
+}
+
+function addressRow(label, value) {
+  const row = element("li", undefined, "row");
+  row.append(element("span", label), element("code", value), copyControl(value, label));
+  return row;
+}
+
+// The new key stays in this variable until the next load of the view.
+let homeKeyShown = null;
+// The last data of the steps, to draw them again after a new key.
+let homeData = null;
+
+function keyButton(label, primary) {
+  const node = element("button", label, primary ? "primary" : "");
+  node.type = "button";
+  node.id = "home-key-button";
+  node.addEventListener("click", makeBeaverKey);
+  return node;
+}
+
+// Beaver keeps no clear key: the page shows a new key one time.
+function apiKeyRow() {
+  const row = element("li", undefined, "row");
+  row.append(element("span", "API key"));
+  if (homeKeyShown) {
+    row.append(
+      element("code", homeKeyShown),
+      copyControl(homeKeyShown, "the Beaver key"),
+      element("p", "Shown one time when you make it. Copy it now.", "hint"),
+      keyButton("Make a new key", false),
+    );
+  } else if (homeData?.providers.beaver_key) {
+    row.append(element("span", "A Beaver key exists."), keyButton("Make a new key", false));
+  } else {
+    row.append(
+      keyButton("Make a Beaver key", true),
+      element("p", "Beaver shows the key one time, when you make it.", "hint"),
+    );
+  }
+  return row;
+}
+
+async function makeBeaverKey() {
+  if (homeData?.providers.beaver_key && !confirm("Make a new Beaver key? The old key stops.")) {
+    return;
+  }
+  homeStatus("");
+  try {
+    const { key } = await api("/api/providers/beaver-key", {});
+    homeKeyShown = key;
+    homeData.providers.beaver_key = true;
+    showSteps(homeData.providers, homeData.agents);
+    homeStatus("A new Beaver key is ready. Copy it now.");
+  } catch (error) {
+    homeStatus(`No new key: ${error.message}`);
+  }
+}
+
+// The base address of the format. OpenAI agents use /v1. Anthropic agents use the bare address.
+function showConnect(url, format) {
+  byId("home-connect").hidden = !url;
+  for (const tab of document.querySelectorAll("[data-format]")) {
+    tab.setAttribute("aria-pressed", String(tab.dataset.format === format));
+  }
+  if (!url) return;
+  const base = format === "openai" ? `${url}/v1` : url;
+  byId("home-rows").replaceChildren(addressRow("Base URL", base), apiKeyRow());
+}
+
+let homeUrl = null;
+let homeFormat = "openai";
+for (const tab of document.querySelectorAll("[data-format]")) {
+  tab.addEventListener("click", () => {
+    homeFormat = tab.dataset.format;
+    showConnect(homeUrl, homeFormat);
+  });
+}
+
+function showSteps(providers, agents) {
+  homeData = { providers, agents };
+  const done = [
+    providers.providers.length > 0,
+    providers.beaver_key,
+    agents.agents.some((agent) => agent.state === "connected"),
+  ];
+  byId("home-steps").replaceChildren(...HOME_STEPS.map((step, i) => stepItem(step, done[i])));
+  byId("home-steps-section").hidden = false;
+  homeUrl = providers.proxy_url;
+  showConnect(homeUrl, homeFormat);
+}
+
+// Beaver logs no status code, so it shows no rate. A rate needs requests to rate.
+function successTile(moneyReport) {
+  const proxy = moneyReport?.proxy;
+  if (!proxy) return ["Success rate", "-", "No data"];
+  if (proxy.requests === 0) return ["Success rate", "-", "no request yet"];
+  return ["Success rate", "Unknown", "Beaver logs no status code"];
+}
+
+function showKpi(summary, moneyReport, providers) {
+  const proxy = moneyReport?.proxy;
+  const items = [
+    successTile(moneyReport),
+    ["Providers saved", providers ? count(providers.providers.length) : "-", "in Providers"],
+    ["Requests", summary ? count(summary.totals.requests) : "-", "agent logs, 30 days"],
+    ["Cost", summary ? money(summary.totals.cost_usd) : "-",
+      proxy ? `proxy: ${money(proxy.cost_usd)}` : "at list price"],
+  ];
+  byId("home-kpi").replaceChildren(
+    ...items.map(([label, value, note]) => {
+      const tile = element("div");
+      tile.append(element("dt", label), element("dd", value), element("p", note, "hint"));
+      return tile;
+    }),
+  );
+}
+
+// A new key must not stay in the hidden Home DOM when the user opens another view.
+function forgetHomeKey() {
+  homeKeyShown = null;
+  byId("home-rows").replaceChildren();
+}
+
+// The number of the newest load. An older reply does not change the page.
+let homeNewest = 0;
+
+async function loadHome() {
+  const number = ++homeNewest;
+  homeStatus("");
+  homeKeyShown = null;
+  const days = `days=${HOME_DAYS}`;
+  const [providers, agents, summary, moneyResult] = await Promise.allSettled([
+    token ? api("/api/providers") : Promise.reject(new Error(NO_TOKEN)),
+    token ? api("/api/agents") : Promise.reject(new Error(NO_TOKEN)),
+    api(`/api/summary?${days}`),
+    token ? api(`/api/money?${days}`) : Promise.reject(new Error(NO_TOKEN)),
+  ]);
+  if (number !== homeNewest) return;
+  showKpi(summary.value, moneyResult.value, providers.value);
+  const failed = [providers, agents].find((result) => result.status === "rejected");
+  if (failed) {
+    byId("home-steps-section").hidden = true;
+    byId("home-connect").hidden = true;
+    homeStatus(token ? `Cannot show the steps: ${failed.reason.message}` : NO_TOKEN);
+    return;
+  }
+  showSteps(providers.value, agents.value);
+}
+
+views.home = loadHome;
