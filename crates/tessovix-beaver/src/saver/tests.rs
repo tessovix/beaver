@@ -1,0 +1,218 @@
+//! The rule, the switch, and the files of the effort saver. All data here is invented.
+
+use super::*;
+use crate::meter::Effort;
+
+const NOW: u64 = 1_800_000_000_000;
+
+fn level(effort: Effort, passed: u64, cost: f64, rework: f64) -> LevelStats {
+    LevelStats {
+        effort,
+        passed,
+        median_cost_usd: Some(cost),
+        rework_share: rework,
+    }
+}
+
+/// Medium: 20 tasks, 1.00 USD, 30% rework. High: 5 tasks, 1.50 USD, 20% rework. Each value is at
+/// the edge of its threshold, so the rule advises medium.
+fn edge(medium: u64, high: u64, high_cost: f64, medium_rework: f64) -> EffortStats {
+    EffortStats {
+        written_ms: NOW,
+        all: vec![
+            level(Effort::Medium, medium, 1.0, medium_rework),
+            level(Effort::High, high, high_cost, 0.2),
+        ],
+        repos: Vec::new(),
+    }
+}
+
+fn reason(stats: &EffortStats, current: Effort) -> Result<Advice, NoAdvice> {
+    advise(Some(current), Some(stats), None, NOW)
+}
+
+#[test]
+fn the_edge_values_give_the_advice() {
+    let advice = reason(&edge(20, 5, 1.5, 0.3), Effort::High);
+    assert_eq!(
+        advice,
+        Ok(Advice {
+            from: Effort::High,
+            to: Effort::Medium,
+            cost_ratio: 1.5
+        })
+    );
+}
+
+#[test]
+fn each_threshold_one_step_past_its_edge_gives_no_advice() {
+    let few_medium = reason(&edge(19, 5, 1.5, 0.3), Effort::High);
+    assert_eq!(few_medium, Err(NoAdvice::FewMediumTasks));
+    let few_high = reason(&edge(20, 4, 1.5, 0.3), Effort::High);
+    assert_eq!(few_high, Err(NoAdvice::FewCurrentTasks));
+    let small = reason(&edge(20, 5, 1.49, 0.3), Effort::High);
+    assert_eq!(small, Err(NoAdvice::SmallSaving));
+    let rework = reason(&edge(20, 5, 1.5, 0.31), Effort::High);
+    assert_eq!(rework, Err(NoAdvice::MoreRework));
+}
+
+#[test]
+fn numbers_of_7_days_give_advice_and_older_numbers_do_not() {
+    let stats = edge(20, 5, 1.5, 0.3);
+    let at = |now| advise(Some(Effort::High), Some(&stats), None, now);
+    assert!(at(NOW + MAX_STATS_AGE_MS).is_ok());
+    assert_eq!(at(NOW + MAX_STATS_AGE_MS + 1), Err(NoAdvice::OldStats));
+}
+
+#[test]
+fn medium_low_and_unknown_levels_give_no_advice() {
+    let stats = edge(20, 5, 1.5, 0.3);
+    assert_eq!(reason(&stats, Effort::Medium), Err(NoAdvice::NotHigh));
+    assert_eq!(reason(&stats, Effort::Low), Err(NoAdvice::NotHigh));
+    let none = advise(None, Some(&stats), None, NOW);
+    assert_eq!(none, Err(NoAdvice::NoEffort));
+}
+
+#[test]
+fn no_numbers_give_no_advice() {
+    let none = advise(Some(Effort::High), None, None, NOW);
+    assert_eq!(none, Err(NoAdvice::NoStats));
+    // The numbers have no xhigh row.
+    let stats = edge(20, 5, 1.5, 0.3);
+    assert_eq!(reason(&stats, Effort::Xhigh), Err(NoAdvice::NoStats));
+}
+
+#[test]
+fn a_level_with_no_cost_gives_no_advice() {
+    let mut stats = edge(20, 5, 1.5, 0.3);
+    stats.all[0].median_cost_usd = None;
+    assert_eq!(reason(&stats, Effort::High), Err(NoAdvice::NoCost));
+    stats.all[0].median_cost_usd = Some(0.0);
+    assert_eq!(reason(&stats, Effort::High), Err(NoAdvice::NoCost));
+}
+
+#[test]
+fn the_repository_numbers_win_and_a_missing_repository_uses_all() {
+    let mut stats = edge(20, 5, 1.5, 0.3);
+    stats.repos.push(RepoStats {
+        repo: "r1".to_owned(),
+        levels: vec![level(Effort::Medium, 2, 1.0, 0.0)],
+    });
+    let with_repo = advise(Some(Effort::High), Some(&stats), Some("r1"), NOW);
+    assert_eq!(with_repo, Err(NoAdvice::NoStats));
+    let other = advise(Some(Effort::High), Some(&stats), Some("r2"), NOW);
+    assert!(other.is_ok());
+    assert!(stats.has_repo("r1") && !stats.has_repo("r2"));
+}
+
+#[test]
+fn the_switch_takes_off_and_shadow_and_refuses_on() {
+    assert_eq!(EffortMode::parse("off"), Ok(EffortMode::Off));
+    assert_eq!(EffortMode::parse("shadow"), Ok(EffortMode::Shadow));
+    assert_eq!(EffortMode::parse("on"), Err(ModeError::OnNotBuilt));
+    assert!(
+        ModeError::OnNotBuilt
+            .to_string()
+            .contains("on needs an A/B result")
+    );
+    assert_eq!(EffortMode::parse("ON"), Err(ModeError::Unknown));
+    assert_eq!(SaverSettings::default().effort, EffortMode::Shadow);
+    let on = serde_json::from_str::<SaverSettings>(r#"{"effort":"on"}"#);
+    assert!(on.is_err());
+}
+
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("beaver-saver-{}", uuid::Uuid::new_v4()));
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn event(ts_ms: u64) -> ShadowEvent {
+    ShadowEvent::new(
+        ts_ms,
+        "h".repeat(64),
+        Some(Effort::High),
+        &Err(NoAdvice::FewMediumTasks),
+    )
+}
+
+#[test]
+fn the_shadow_line_has_the_fields_and_null_for_no_advice() {
+    let line = serde_json::to_value(event(7)).unwrap_or_default();
+    assert_eq!(line["ts_ms"], 7);
+    assert_eq!(line["current"], "high");
+    assert!(line["advised"].is_null());
+    assert_eq!(line["reason"], "few_medium_tasks");
+    let advised = ShadowEvent::new(
+        1,
+        "s".to_owned(),
+        Some(Effort::Max),
+        &reason(&edge(20, 5, 1.5, 0.3), Effort::High),
+    );
+    let advised = serde_json::to_value(advised).unwrap_or_default();
+    assert_eq!(advised["advised"], "medium");
+    assert!(advised["reason"].is_null());
+}
+
+#[test]
+fn the_shadow_file_keeps_the_newest_lines() {
+    let tmp = TempDir::new();
+    let path = shadow_path(&tmp.0);
+    // Each line is about 130 bytes, so the line cap acts before the byte cap.
+    let start: String = (0..MAX_SHADOW_LINES as u64)
+        .map(|ts| serde_json::to_string(&event(ts)).unwrap_or_default() + "\n")
+        .collect();
+    assert!(start.len() < MAX_SHADOW_BYTES);
+    std::fs::create_dir_all(&tmp.0).unwrap_or_default();
+    std::fs::write(&path, start).unwrap_or_default();
+    assert!(append_shadow(&path, &event(99_999)).is_ok());
+    let events = read_shadow(&path);
+    assert_eq!(events.len(), MAX_SHADOW_LINES);
+    assert_eq!(events.first().map(|e| e.ts_ms), Some(1));
+    assert_eq!(events.last().map(|e| e.ts_ms), Some(99_999));
+}
+
+#[test]
+fn the_shadow_file_keeps_at_most_2_mib() {
+    let tmp = TempDir::new();
+    let path = shadow_path(&tmp.0);
+    let mut big = event(1);
+    big.session = "x".repeat(1024 * 1024);
+    assert!(append_shadow(&path, &big).is_ok());
+    assert!(append_shadow(&path, &big).is_ok());
+    assert!(append_shadow(&path, &event(2)).is_ok());
+    let size = std::fs::metadata(&path)
+        .map(|m| m.len())
+        .unwrap_or(u64::MAX);
+    assert!(size <= MAX_SHADOW_BYTES as u64);
+    let events = read_shadow(&path);
+    assert_eq!(events.last().map(|e| e.ts_ms), Some(2));
+    assert_eq!(events.len(), 2);
+}
+
+#[test]
+fn the_numbers_file_saves_and_loads_with_at_most_64_repositories() {
+    let tmp = TempDir::new();
+    let path = stats_path(&tmp.0);
+    let mut stats = edge(20, 5, 1.5, 0.3);
+    stats.repos = (0..70)
+        .map(|n| RepoStats {
+            repo: format!("r{n}"),
+            levels: Vec::new(),
+        })
+        .collect();
+    assert!(save_stats(&path, &stats).is_ok());
+    let loaded = load_stats(&path);
+    assert_eq!(loaded.as_ref().map(|s| s.repos.len()), Some(MAX_REPOS));
+    assert_eq!(loaded.map(|s| s.all), Some(stats.all));
+    assert_eq!(load_stats(&tmp.0.join("missing.json")), None);
+}

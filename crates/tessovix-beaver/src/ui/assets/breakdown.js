@@ -99,6 +99,26 @@ function showEffort(report) {
   table("breakdown-effort", headers, lines);
 }
 
+function showEffortShadow(report) {
+  const shadow = report.detail?.tasks?.effort_shadow;
+  const headers = ["Advice (shadow)", "Passed tasks at high effort or more", "Median cost of a passed task", "Passed tasks with a rework signal"];
+  const group = (name, row) => [
+    name,
+    count(row.passed),
+    row.passed === 0 ? "-" : costText(row.median_cost_usd),
+    row.rework_share === null ? "-" : percent(row.rework_share),
+  ];
+  const lines = !shadow
+    ? [["Effort advice", NOT_AVAILABLE, "-", "-"]]
+    : [
+        group("medium", shadow.advised),
+        group("none", shadow.not_advised),
+        ["Advice followed (a request at medium)", count(shadow.advice_followed), "-", "-"],
+        ["Shadow events", count(shadow.events), "-", "-"],
+      ];
+  table("breakdown-shadow", headers, lines);
+}
+
 // The number of the newest request. An older reply does not change the page.
 let breakdownNewest = 0;
 
@@ -115,6 +135,7 @@ async function loadBreakdown() {
     showCompaction(report);
     showTasks(report);
     showEffort(report);
+    showEffortShadow(report);
     const note = report.entry_cap_reached ? `WARNING: the entry limit was reached. ${report.note}` : report.note;
     byId("breakdown-note").textContent = note;
     byId("breakdown-body").hidden = false;

@@ -1,5 +1,6 @@
 //! `beaver` command line. With no command, it runs the proxy and the web page. The commands are
-//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update`, `mcp`, `telemetry`, `nudge` and `hook`.
+//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update`, `mcp`, `telemetry`, `nudge`,
+//! `saver` and `hook`.
 
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
@@ -137,6 +138,11 @@ enum Cmd {
         #[arg(value_enum)]
         action: NudgeAction,
     },
+    /// Set the mode of a saver of the Claude Code plugin.
+    Saver {
+        #[command(subcommand)]
+        saver: SaverCmd,
+    },
     /// Run a hook of a coding agent. Hooks read standard input and never fail.
     Hook {
         #[command(subcommand)]
@@ -148,6 +154,15 @@ enum Cmd {
 enum Hook {
     /// Tell the user to run /clear or /compact before a costly turn (UserPromptSubmit hook).
     ContextNudge,
+}
+
+#[derive(Subcommand)]
+enum SaverCmd {
+    /// The effort advice: off, or shadow (a record only, no advice shows). `on` is not built.
+    Effort {
+        /// off or shadow.
+        mode: String,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -268,6 +283,12 @@ async fn run() -> Result<()> {
         }
         Cmd::Nudge { action } => {
             println!("{}", nudge_cmd(action)?);
+            Ok(())
+        }
+        Cmd::Saver {
+            saver: SaverCmd::Effort { mode },
+        } => {
+            println!("{}", app::saver::set_effort(&mode)?);
             Ok(())
         }
         Cmd::Hook {

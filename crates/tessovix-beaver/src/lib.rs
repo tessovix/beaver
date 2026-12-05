@@ -17,6 +17,7 @@ pub mod price;
 pub mod profile;
 pub mod providers;
 pub mod report;
+pub mod saver;
 pub mod serve;
 pub mod settings;
 pub mod setup;

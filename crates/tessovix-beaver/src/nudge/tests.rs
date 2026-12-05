@@ -9,7 +9,7 @@ use super::input::{checked_transcript, read_input};
 use super::store::{
     Event, MAX_EVENT_LINES, MAX_STATE_ENTRIES, States, append_event, read_events, save_states,
 };
-use super::tail::{TAIL_BYTES, last_in, last_request};
+use super::tail::{TAIL_BYTES, last_in, read_tail};
 use super::*;
 use crate::meter::time::format_utc;
 use crate::price::Price;
@@ -255,7 +255,9 @@ fn a_large_file_is_read_from_its_end() {
     text.push_str(&line("new", 1_700_000_500, 4000, false));
     text.push('\n');
     std::fs::write(&file, text).unwrap();
-    let got = last_request(&file).unwrap();
+    let got = read_tail(&file)
+        .and_then(|tail| tail.last_request())
+        .unwrap();
     assert_eq!(got.prompt_tokens, 4015);
     std::fs::remove_dir_all(dir).ok();
 }

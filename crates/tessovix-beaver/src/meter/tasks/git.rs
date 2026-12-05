@@ -86,7 +86,10 @@ pub(in crate::meter) fn load(
     for root in &roots {
         let commits = log(&run, root, since_secs);
         kept.push(commits.is_some().then_some(data.commits.len()));
-        data.commits.extend(commits);
+        if let Some(commits) = commits {
+            data.commits.push(commits);
+            data.roots.push(root.clone());
+        }
     }
     for (cwd, index) in root_of {
         match kept.get(index).copied().flatten() {

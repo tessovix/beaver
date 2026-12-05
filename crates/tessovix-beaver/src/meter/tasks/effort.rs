@@ -1,16 +1,22 @@
 //! The reasoning effort of the requests of Claude Code, and the task numbers of each level.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Task, median};
 
 /// The `effort` level of an assistant line of Claude Code, lowest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::meter) enum Effort {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    /// `low`.
     Low,
+    /// `medium`.
     Medium,
+    /// `high`.
     High,
+    /// `xhigh`.
     Xhigh,
+    /// `max`.
     Max,
 }
 
