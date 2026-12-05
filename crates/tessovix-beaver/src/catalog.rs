@@ -83,7 +83,7 @@ pub struct Model {
 /// The parts of a catalog that Beaver keeps.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Catalog {
-    /// Numbers with dots, for example `2026.11.30`.
+    /// A date and a build id, for example `2026.11.30.516bad`.
     pub version: String,
     /// The tier of the catalog, for example `monthly`.
     pub tier: String,

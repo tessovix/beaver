@@ -20,6 +20,7 @@ const MAX_MODELS: usize = 5000;
 const MAX_ID_BYTES: usize = 200;
 const MAX_TEXT_CHARS: usize = 100;
 const MAX_VERSION_BYTES: usize = 40;
+const MAX_BUILD_ID_BYTES: usize = 12;
 /// No older catalog is accepted.
 const FLOOR: &str = "2026.06.07";
 
@@ -88,7 +89,8 @@ pub fn accept(
     })
 }
 
-/// The numbers of a version with dots.
+/// The date numbers of a version like `2026.12.04.516bad`: year, month, and day. The optional last
+/// part is a build id of letters and digits. It has no order, so it does not count.
 fn numbers(version: &str) -> Option<Vec<u64>> {
     if version.len() > MAX_VERSION_BYTES {
         return None;
@@ -97,7 +99,15 @@ fn numbers(version: &str) -> Option<Vec<u64>> {
         let digits = part.bytes().all(|b| b.is_ascii_digit());
         digits.then(|| part.parse().ok()).flatten()
     };
-    version.split('.').map(number).collect()
+    let mut parts = version.split('.');
+    let date = parts.by_ref().take(3).map(number).collect::<Option<_>>();
+    let build = parts.next();
+    let is_build = |id: &str| {
+        (1..=MAX_BUILD_ID_BYTES).contains(&id.len())
+            && id.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    let build_is_valid = build.is_none_or(is_build) && parts.next().is_none();
+    date.filter(|_| build_is_valid)
 }
 
 /// The enabled chat models by platform. The first entry of an id counts. `None` if there is no
