@@ -188,7 +188,7 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
             request(&message, &session, sidechain).map(|(id, data)| ((id, request_id), data));
         if trace {
             items.extend(request.iter().map(|(key, _)| Item::Request(key.clone())));
-            items.extend(trace::calls(&message));
+            items.extend(trace::calls(&message, ts_ms));
         }
         listing = listings::read::tool_uses(&message);
         Body::Assistant {
@@ -202,7 +202,11 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
         if trace {
             // The summary after a compaction is no prompt of the user.
             if prompt && !raw.is_compact_summary.unwrap_or(false) {
-                items.push(Item::Prompt(trace::media_of(content)));
+                items.push(Item::Prompt {
+                    media: trace::media_of(content),
+                    interrupt: trace::is_interrupt(content),
+                    ts_ms,
+                });
             }
             items.extend(trace::results(content));
         }

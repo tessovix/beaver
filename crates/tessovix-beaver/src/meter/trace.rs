@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 
-use super::parse::{blocks, is_type, text_chars};
+use super::parse::{Entry, blocks, is_type, text_chars};
 
 #[cfg(test)]
 mod tests;
@@ -19,6 +19,8 @@ const DOCUMENT_TOKENS_MAX: u64 = 300_000;
 const CHARS_PER_TOKEN: u64 = 4;
 /// The `compact_boundary` subtype of a `system` line of Claude Code.
 pub(super) const COMPACT_BOUNDARY: &str = "compact_boundary";
+/// The start of the text of a user line that Claude Code writes when the user stops a request.
+const INTERRUPT_MARKER: &str = "[Request interrupted by user";
 
 /// What a tool call does to a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,13 +57,19 @@ impl Media {
 #[derive(Debug)]
 pub(super) enum Item {
     /// A user prompt. It can hold images or documents.
-    Prompt(Media),
+    Prompt {
+        media: Media,
+        /// True: the line is the interrupt marker of Claude Code. Beaver keeps no text.
+        interrupt: bool,
+        ts_ms: u64,
+    },
     /// A line of a request. The key is the one of the collector: a request has more than one line.
     Request((String, String)),
     Call {
         id: String,
         class: Class,
         target: Option<Target>,
+        ts_ms: u64,
     },
     Result {
         id: String,
@@ -84,7 +92,16 @@ pub(super) struct Trace {
     pub(super) enabled: bool,
     /// One list for each log file, which is one transcript.
     pub(super) contexts: Vec<Vec<Item>>,
+    /// The session and working directory of each transcript, in the order of `contexts`.
+    pub(super) origins: Vec<Origin>,
     items: usize,
+}
+
+/// The session and the working directory of the first counted line of a transcript.
+#[derive(Debug, Default)]
+pub(super) struct Origin {
+    pub(super) session: Option<String>,
+    pub(super) cwd: Option<String>,
 }
 
 impl Trace {
@@ -92,12 +109,28 @@ impl Trace {
     pub(super) fn start_context(&mut self) {
         if self.enabled {
             self.contexts.push(Vec::new());
+            self.origins.push(Origin::default());
         }
     }
 
-    /// Adds events to the current transcript, up to `cap` events in all. Returns false if some
-    /// events did not fit.
-    pub(super) fn add(&mut self, items: Vec<Item>, cap: usize) -> bool {
+    /// Keeps the session and the working directory of the current transcript, if it has none.
+    fn note_origin(&mut self, session: &str, cwd: Option<&str>) {
+        let Some(origin) = self.origins.last_mut().filter(|_| self.enabled) else {
+            return;
+        };
+        if origin.session.is_none() {
+            origin.session = Some(session.to_owned());
+        }
+        if origin.cwd.is_none() {
+            origin.cwd = cwd.map(str::to_owned);
+        }
+    }
+
+    /// Moves the events of `entry` to the current transcript, up to `cap` events in all, and keeps
+    /// the origin of the transcript. Returns false if some events did not fit.
+    pub(super) fn add(&mut self, entry: &mut Entry, cap: usize) -> bool {
+        self.note_origin(&entry.session, entry.cwd.as_deref());
+        let items = std::mem::take(&mut entry.items);
         let Some(context) = self.contexts.last_mut().filter(|_| self.enabled) else {
             return true;
         };
@@ -114,7 +147,7 @@ pub(super) fn text_tokens(chars: u64) -> u64 {
 }
 
 /// A hash of `value` with the salt of this run.
-fn salted_hash(value: &impl Hash) -> u64 {
+pub(super) fn salted_hash(value: &impl Hash) -> u64 {
     static SALT: OnceLock<RandomState> = OnceLock::new();
     SALT.get_or_init(RandomState::new).hash_one(value)
 }
@@ -139,11 +172,11 @@ fn target_of(input: &Value) -> Option<Target> {
     })
 }
 
-/// The tool call blocks of an assistant message.
-pub(super) fn calls(message: &Value) -> impl Iterator<Item = Item> {
+/// The tool call blocks of an assistant message of the time `ts_ms`.
+pub(super) fn calls(message: &Value, ts_ms: u64) -> impl Iterator<Item = Item> + '_ {
     blocks(message.get("content"))
         .filter(|b| is_type(b, "tool_use"))
-        .filter_map(|b| {
+        .filter_map(move |b| {
             let class = class_of(b.get("name").and_then(Value::as_str)?);
             Some(Item::Call {
                 id: b.get("id")?.as_str()?.to_owned(),
@@ -152,8 +185,18 @@ pub(super) fn calls(message: &Value) -> impl Iterator<Item = Item> {
                     .get("input")
                     .and_then(target_of)
                     .filter(|_| class != Class::Other),
+                ts_ms,
             })
         })
+}
+
+/// True if the text of a user message starts with the interrupt marker of Claude Code.
+pub(super) fn is_interrupt(content: Option<&Value>) -> bool {
+    let text = match content {
+        Some(Value::String(text)) => Some(text.as_str()),
+        _ => blocks(content).find_map(|b| b.get("text").and_then(Value::as_str)),
+    };
+    text.is_some_and(|text| text.starts_with(INTERRUPT_MARKER))
 }
 
 /// The images and documents in `list`: a list of content blocks.

@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::super::render::money;
+use super::super::tasks::TaskRow;
 use super::{Breakdown, ContentRow, Detail};
 
 const NOT_AVAILABLE: &str = "not available";
@@ -110,6 +111,46 @@ fn parts(out: &mut String, detail: &Detail) {
             let _ = writeln!(out, "not checked: no measured prompt growth");
         }
     }
+    if let Some(tasks) = &detail.tasks {
+        task_lines(out, tasks);
+    }
+}
+
+fn task_lines(out: &mut String, tasks: &TaskRow) {
+    let _ = writeln!(
+        out,
+        "\ntasks (one session in one git repository, up to a commit of the repository)"
+    );
+    let _ = writeln!(
+        out,
+        "  passed (end with a commit): {}, cost: {}, median: {}, mean: {}",
+        tasks.passed,
+        money(tasks.passed_cost_usd),
+        money(tasks.median_passed_cost_usd),
+        money(tasks.mean_passed_cost_usd)
+    );
+    let _ = writeln!(
+        out,
+        "  no commit: {}, cost: {}",
+        tasks.no_commit,
+        money(tasks.no_commit_cost_usd)
+    );
+    let _ = writeln!(
+        out,
+        "rework signals: re-edits: {}, failure loops: {}, user interrupts: {}, revert or fix-up \
+         commits: {}",
+        tasks.re_edits, tasks.failure_loops, tasks.user_interrupts, tasks.revert_or_fixup_commits
+    );
+    let _ = writeln!(
+        out,
+        "  passed tasks with a rework signal: {}",
+        tasks.passed_with_signal
+    );
+    let _ = writeln!(
+        out,
+        "repositories with git data: {}, working directories with no git data: {}",
+        tasks.repos, tasks.cwds_without_git_data
+    );
 }
 
 fn content(out: &mut String, name: &str, row: &ContentRow) {

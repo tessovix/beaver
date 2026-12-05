@@ -5,7 +5,7 @@ use serde_json::json;
 use super::{Class, Item, Media, Target, calls, compaction, media_of, results, text_tokens};
 
 fn targets(message: &serde_json::Value) -> Vec<(Class, Option<Target>)> {
-    calls(message)
+    calls(message, 0)
         .filter_map(|item| match item {
             Item::Call { class, target, .. } => Some((class, target)),
             _ => None,

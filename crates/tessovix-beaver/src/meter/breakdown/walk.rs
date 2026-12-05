@@ -57,9 +57,11 @@ pub(super) fn walk(items: &[Item], records: &Records, prices: &Prices, tally: &m
     };
     for item in items {
         match item {
-            Item::Prompt(media) => walk.prompt(*media, tally),
+            Item::Prompt { media, .. } => walk.prompt(*media, tally),
             Item::Request(key) => walk.request(key, records, prices, tally),
-            Item::Call { id, class, target } => walk.call(id, *class, *target),
+            Item::Call {
+                id, class, target, ..
+            } => walk.call(id, *class, *target),
             Item::Result {
                 id,
                 failed,

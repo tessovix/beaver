@@ -30,6 +30,7 @@ mod shadow;
 mod source;
 mod startup;
 mod summary;
+mod tasks;
 pub(crate) mod time;
 mod trace;
 

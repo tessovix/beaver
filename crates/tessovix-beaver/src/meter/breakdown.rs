@@ -6,6 +6,7 @@
 use serde::Serialize;
 
 use super::collect::Records;
+use super::tasks::TaskRow;
 use crate::price::Prices;
 
 mod render;
@@ -101,6 +102,8 @@ pub(super) struct Detail {
     pub(super) compaction: CompactionRow,
     /// `None`: not checked. No pair of requests gave a measured growth.
     pub(super) estimate_check: Option<Check>,
+    /// Task groups and rework signals. `None`: the run did not ask git for commits.
+    pub(super) tasks: Option<TaskRow>,
 }
 
 /// The cost breakdown of one meter run.
@@ -114,6 +117,15 @@ pub struct Breakdown {
     pub(super) detail: Option<Detail>,
     pub(super) entry_cap_reached: bool,
     pub(super) note: &'static str,
+}
+
+impl Breakdown {
+    /// Adds the task groups. A breakdown with no detail takes none.
+    pub(super) fn set_tasks(&mut self, tasks: TaskRow) {
+        if let Some(detail) = self.detail.as_mut() {
+            detail.tasks = Some(tasks);
+        }
+    }
 }
 
 /// A turn bucket while it grows.
@@ -207,5 +219,6 @@ fn detail(records: &Records, prices: &Prices) -> Detail {
             ratio: tally.check_estimated as f64 / tally.check_measured as f64,
             pairs: tally.check_pairs,
         }),
+        tasks: None,
     }
 }
