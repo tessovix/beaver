@@ -18,6 +18,20 @@ const SCHEMA: u32 = 1;
 const AGENT: &str = "claude-code";
 /// The name for each name that is not on a list.
 const OTHER: &str = "other";
+
+/// Systems that the report names. The server keeps the same lists. Any other value is `other`.
+const KNOWN_OS: [&str; 4] = ["linux", "macos", "windows", "freebsd"];
+/// Processor families that the report names. Any other value is `other`.
+const KNOWN_ARCH: [&str; 5] = ["x86_64", "x86", "aarch64", "arm", "riscv64"];
+
+/// `value` if the report may name it, else `other`.
+pub(super) fn known(value: &'static str, allowed: &[&str]) -> &'static str {
+    if allowed.contains(&value) {
+        value
+    } else {
+        OTHER
+    }
+}
 /// The built-in tools of Claude Code. A name that is not here goes out as `other`.
 const TOOLS: [&str; 12] = [
     "Bash",
@@ -198,8 +212,8 @@ impl Payload {
             schema: SCHEMA,
             week: super::week::iso_week(unix_seconds),
             beaver_version: env!("CARGO_PKG_VERSION"),
-            os: std::env::consts::OS,
-            arch: std::env::consts::ARCH,
+            os: known(std::env::consts::OS, &KNOWN_OS),
+            arch: known(std::env::consts::ARCH, &KNOWN_ARCH),
             agent: AGENT,
             totals: Totals {
                 requests,

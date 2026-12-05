@@ -117,8 +117,20 @@ fn the_payload_holds_ranges_and_no_cost() {
     assert_eq!(payload["week"], "2026-W49");
     assert_eq!(payload["agent"], "claude-code");
     assert_eq!(payload["beaver_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(payload["os"], std::env::consts::OS);
-    assert_eq!(payload["arch"], std::env::consts::ARCH);
+    assert_eq!(
+        payload["os"],
+        payload::known(
+            std::env::consts::OS,
+            &["linux", "macos", "windows", "freebsd"]
+        )
+    );
+    assert_eq!(
+        payload["arch"],
+        payload::known(
+            std::env::consts::ARCH,
+            &["x86_64", "x86", "aarch64", "arm", "riscv64"]
+        )
+    );
     assert_eq!(payload["totals"]["requests"], 10);
     assert_eq!(payload["totals"]["tool_failures"], 3);
     assert_eq!(payload["totals"]["failure_loops"], 1);
@@ -461,4 +473,12 @@ fn the_module_uses_no_network_client() {
             );
         }
     }
+}
+
+#[test]
+fn a_system_or_processor_that_the_report_does_not_name_is_other() {
+    assert_eq!(payload::known("linux", &["linux", "macos"]), "linux");
+    assert_eq!(payload::known("openbsd", &["linux", "macos"]), "other");
+    assert_eq!(payload::known("s390x", &["x86_64", "aarch64"]), "other");
+    assert_eq!(payload::known("", &["linux"]), "other");
 }

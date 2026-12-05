@@ -62,3 +62,9 @@ fn the_status_names_the_three_states() {
     settings.telemetry.question_version = 0;
     assert!(describe(&settings).contains("not asked yet (the question changed"));
 }
+
+#[test]
+fn no_server_means_no_task() {
+    assert!(spawn_report_to(None, Duration::ZERO).is_none());
+    assert!(spawn_report().is_none());
+}
