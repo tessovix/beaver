@@ -2,6 +2,7 @@
 
 use std::io::{self, BufRead, IsTerminal};
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 
@@ -27,6 +28,41 @@ fn next_payload() -> telemetry::Payload {
         data: data.as_deref(),
         unix_seconds: jiff::Timestamp::now().as_second(),
     })
+}
+
+/// The wait between the start and the one try to send the report.
+const REPORT_DELAY: Duration = Duration::from_secs(60);
+
+/// Starts one background task that tries to send the report once, after `REPORT_DELAY`. With no
+/// server set, it starts nothing. Call it in a Tokio runtime. The task never blocks the proxy: the
+/// work that reads files runs on a blocking thread. The task ends when the process ends.
+pub fn spawn_report() -> Option<tokio::task::JoinHandle<()>> {
+    spawn_report_to(telemetry::ENDPOINT, REPORT_DELAY)
+}
+
+fn spawn_report_to(
+    endpoint: Option<&'static str>,
+    delay: Duration,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let endpoint = endpoint?;
+    Some(tokio::spawn(async move {
+        tokio::time::sleep(delay).await;
+        telemetry::send_due(Some(endpoint), prepare_report, &telemetry::HttpTransport).await;
+    }))
+}
+
+/// The check and the body of the report. It runs on a blocking thread. A settings file that
+/// Beaver cannot use, or no data directory, gives no report.
+fn prepare_report() -> Option<telemetry::Plan> {
+    let settings = Settings::load(&settings_file().ok()?).ok()?;
+    let data = data_dir()?;
+    telemetry::prepare(
+        &settings,
+        &env,
+        &data,
+        jiff::Timestamp::now().as_second(),
+        || telemetry::body(&next_payload()),
+    )
 }
 
 /// `telemetry show`: the next payload in full, then the line about the server.

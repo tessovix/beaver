@@ -145,6 +145,7 @@ pub async fn serve(
     };
     telemetry::ask_first_start(&settings_file()?);
     keep::spawn_history_save();
+    telemetry::spawn_report();
     update::spawn_auto(auto_update_setting(), &place);
     serve::run(&listen, profile, local, place.is_container()).await
 }
@@ -263,6 +264,7 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
     };
     // Only the process that runs the proxy saves the hours.
     keep::spawn_history_save();
+    telemetry::spawn_report();
     tokio::select! {
         result = serve::run_on(listener, router, container) => result,
         result = page => result,

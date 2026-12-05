@@ -755,6 +755,8 @@ server is set in this version, so Beaver sends nothing now.
   chose. A model that is not in the price table, and a tool that is not built in, show as `other`.
 - `beaver telemetry show` prints the next report in full. The Settings page shows it too.
 - `beaver telemetry on` saves yes. `beaver telemetry off` saves no.
+- Beaver sends one report for each week at most. It sends it in the background after the start,
+  and only after a yes. This version has no server set, so Beaver sends nothing.
 - `BEAVER_TELEMETRY=0`, `DO_NOT_TRACK=1`, and `CI` (any value) keep it off, also after yes.
   `beaver telemetry status` says on, off, or not asked yet, and which reason applies.
 
