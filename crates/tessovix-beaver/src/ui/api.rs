@@ -26,7 +26,7 @@ const MAX_PROJECT_CHARS: usize = 200;
 /// The server gives the same report for this time and does not read the logs again.
 const CACHE_TTL: Duration = Duration::from_secs(30);
 const BAD_AGENT: &str =
-    "agent must be claude-code, codex, opencode, deepseek-harness or command-code";
+    "agent must be claude-code, codex, opencode, deepseek-harness, command-code or copilot-cli";
 const NO_LOGS: &str = "No logs of this agent on this machine.";
 
 /// The query as the browser sends it.

@@ -42,6 +42,7 @@ fn dirs_with(format: LogFormat, windows: bool, env: Env, exists: Exists) -> Vec<
             .map(|h| h.join(".commandcode").join("projects"))
             .into_iter()
             .collect(),
+        LogFormat::CopilotCli => copilot_dir(home(), env).into_iter().collect(),
     };
     found.into_iter().filter(|path| exists(path)).collect()
 }
@@ -64,6 +65,14 @@ fn dsh_dir(home: Option<PathBuf>, env: Env) -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| home.map(|h| h.join(".dsh")))
         .map(|dsh| dsh.join("sessions"))
+}
+
+/// `session-state` in `$COPILOT_HOME`, else in `.copilot` in the home directory.
+fn copilot_dir(home: Option<PathBuf>, env: Env) -> Option<PathBuf> {
+    env("COPILOT_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.map(|h| h.join(".copilot")))
+        .map(|copilot| copilot.join("session-state"))
 }
 
 /// A directory of the list counts also if it does not exist.
