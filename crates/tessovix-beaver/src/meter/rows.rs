@@ -124,6 +124,10 @@ pub struct Summary {
     /// none. The logs cannot prove a cost for each server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) unused_mcp: Option<super::startup::UnusedMcp>,
+    /// Skills and agents (Claude Code only) that each request lists and no line uses in the
+    /// period. Tokens are an estimate. `None` if there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) unused_listings: Option<super::startup::UnusedListings>,
     /// What the tool results cost while they stay in the context. An estimate. `None` if no
     /// result has a cost.
     #[serde(skip_serializing_if = "Option::is_none")]

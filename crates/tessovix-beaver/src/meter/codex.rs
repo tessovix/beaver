@@ -87,6 +87,7 @@ impl CodexFile {
             cwd: self.cwd.as_ref().or_else(meta_cwd).cloned(),
             body,
             items: Vec::new(),
+            listing: Vec::new(),
         }))
     }
 

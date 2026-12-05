@@ -196,6 +196,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         history_note: None,
         startup: startup::of_records(records, prices, all.total_usd()),
         unused_mcp: None,
+        unused_listings: None,
         carry: carry::of_records(records, prices, all.total_usd()),
         idle_gaps: gaps::of_records(records, prices, all.total_usd()),
         nudges: None,

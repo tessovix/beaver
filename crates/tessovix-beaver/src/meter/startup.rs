@@ -26,12 +26,14 @@ use super::summary::cost_of;
 use crate::price::Prices;
 
 mod configured;
+pub(super) mod listings;
 mod unused;
 
 pub(super) use configured::read_file;
 pub use configured::{
     beaver_plugin_enabled, configured_server_count, enabled_plugin_count, home_dir,
 };
+pub(super) use listings::{UnusedListings, section as listings_section};
 pub(super) use unused::UnusedMcp;
 
 /// Advice that the logs prove: it holds no number.
@@ -204,6 +206,14 @@ pub(super) fn unused_mcp(
         .filter(|call| call.counted)
         .map(|call| call.name.as_str());
     UnusedMcp::new(unused::unused_servers(&servers, calls))
+}
+
+/// The skills and agents of `records` with no use. `None` if there is none.
+pub(super) fn unused_listings(
+    records: &Records,
+    startup: Option<&Startup>,
+) -> Option<UnusedListings> {
+    listings::unused_listings(&records.listings, startup.map(|s| s.median_tokens))
 }
 
 /// The unused MCP block of the text report.

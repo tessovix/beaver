@@ -26,6 +26,7 @@ pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     groups(&mut out, summary);
     startup::section(&mut out, summary.startup.as_ref());
     startup::unused_section(&mut out, summary.unused_mcp.as_ref());
+    startup::listings_section(&mut out, summary.unused_listings.as_ref());
     carry::section(&mut out, summary.carry.as_ref());
     gaps::section(&mut out, summary.idle_gaps.as_ref());
     nudges::section(&mut out, summary.nudges.as_ref());

@@ -114,6 +114,7 @@ impl DshFile {
             cwd: self.header.as_ref().and_then(|h| h.cwd.clone()),
             body,
             items: Vec::new(),
+            listing: Vec::new(),
         }))
     }
 

@@ -19,10 +19,12 @@ const DEFAULT_DAYS: u32 = 30;
 const MAX_DAYS: u32 = 90;
 const MAX_MODELS: usize = 10;
 const MAX_TOOLS: usize = 15;
+/// Most groups of the unused skills and agents that the output shows.
+const MAX_LISTING_GROUPS: usize = 15;
 /// The longest name that the output shows.
 const MAX_NAME_CHARS: usize = 100;
 /// The meter keys that the output copies, in this order.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "totals",
     "cache_hit_share",
     "token_types",
@@ -31,6 +33,7 @@ const KEYS: [&str; 12] = [
     "subagent_shadow",
     "startup",
     "unused_mcp",
+    "unused_listings",
     "carry",
     "idle_gaps",
     "nudges",
@@ -98,6 +101,20 @@ fn clean_field(object: &mut Value, field: &str, name_key: &str) {
     });
 }
 
+/// Keeps the first clean groups of the unused skills and agents, each with clean names only.
+fn clean_listings(listings: &mut Value) {
+    clean_field(listings, "groups", "name");
+    let Some(Value::Array(groups)) = listings.get_mut("groups") else {
+        return;
+    };
+    groups.truncate(MAX_LISTING_GROUPS);
+    for group in groups {
+        if let Some(Value::Array(names)) = group.get_mut("largest_unused") {
+            names.retain(|name| name.as_str().is_some_and(is_clean));
+        }
+    }
+}
+
 /// The meter keys of `summary` and the delegation totals as one JSON text.
 fn compose(
     summary: &Value,
@@ -137,6 +154,9 @@ fn compose(
         out.get_mut("unused_mcp").and_then(|u| u.get_mut("servers"))
     {
         servers.retain(|name| name.as_str().is_some_and(is_clean));
+    }
+    if let Some(listings) = out.get_mut("unused_listings") {
+        clean_listings(listings);
     }
     // The records have no date filter, so these numbers cover all time.
     out.insert(
