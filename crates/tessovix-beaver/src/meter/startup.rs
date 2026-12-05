@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use serde::Serialize;
 
@@ -23,6 +24,13 @@ use super::parse::Request;
 use super::render::money;
 use super::summary::cost_of;
 use crate::price::Prices;
+
+mod configured;
+mod unused;
+
+pub(super) use configured::read_file;
+pub use configured::{beaver_plugin_enabled, home_dir};
+pub(super) use unused::UnusedMcp;
 
 /// Advice that the logs prove: it holds no number.
 const NOTE: &str = "The first request holds the fixed load of the agent: system prompt, tool \
@@ -178,6 +186,35 @@ pub(super) fn section(out: &mut String, startup: Option<&Startup>) {
         );
     }
     let _ = writeln!(out, "{}", s.note);
+}
+
+/// The configured MCP servers under `home` with no counted call in `records`. `None` if there is
+/// none. `read` reads the configuration files.
+pub(super) fn unused_mcp(
+    records: &Records,
+    home: &Path,
+    read: configured::Reader,
+) -> Option<UnusedMcp> {
+    let servers = configured::configured_servers(home, read);
+    let calls = records
+        .tool_uses
+        .values()
+        .filter(|call| call.counted)
+        .map(|call| call.name.as_str());
+    UnusedMcp::new(unused::unused_servers(&servers, calls))
+}
+
+/// The unused MCP block of the text report.
+pub(super) fn unused_section(out: &mut String, unused: Option<&UnusedMcp>) {
+    let Some(u) = unused else {
+        return;
+    };
+    let _ = writeln!(
+        out,
+        "\nConfigured MCP servers with no call in this period: {}",
+        u.servers.join(", ")
+    );
+    let _ = writeln!(out, "{}", u.note);
 }
 
 #[cfg(test)]

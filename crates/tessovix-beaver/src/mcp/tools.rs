@@ -1,4 +1,4 @@
-//! The three tools: their descriptions, and the call of each one.
+//! The four tools: their descriptions, and the call of each one.
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -7,12 +7,16 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::stats;
 use crate::delegate::{self, Context, DelegateError};
+use crate::meter::{self, Source};
+use crate::price::Prices;
 
 const MODELS: &str = "beaver-models";
 const DELEGATE: &str = "beaver-delegate";
 const RESULT: &str = "beaver-result";
-pub(super) const NAMES: [&str; 3] = [MODELS, DELEGATE, RESULT];
+const STATS: &str = "beaver-stats";
+pub(super) const NAMES: [&str; 4] = [MODELS, DELEGATE, RESULT, STATS];
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
@@ -67,6 +71,14 @@ pub(super) fn definitions() -> Value {
             }),
             &["id", "passed"],
         ),
+        tool(
+            STATS,
+            "Read the numbers of Beaver: cost, cache, startup, unused MCP servers, subagent \
+             shadow, and delegation. Use them to suggest how to lower token use.",
+            json!({"days": {"type": "integer", "minimum": 1, "maximum": 90,
+                "description": "Default 30"}}),
+            &[],
+        ),
     ])
 }
 
@@ -112,7 +124,27 @@ pub(super) async fn call(
             let Verdict { id, passed } = arguments(value)?;
             blocking(move || delegate::verdict(&context, &id, passed)).await
         }
+        STATS => return stats(&context, stats::days_of(value)?).await,
         _ => return Err("unknown tool".to_owned()),
     };
     outcome.map_err(|e| e.to_string())
+}
+
+/// Runs `beaver-stats` off the async loop. It needs no provider and no delegation switch.
+async fn stats(context: &Context, days: u32) -> Result<String, String> {
+    let records = context.records.clone();
+    let source = stats_source(&records);
+    let work = move || stats::stats(&source, &records, days);
+    let done = tokio::task::spawn_blocking(work).await;
+    done.map_err(|_| "Beaver cannot read its numbers".to_owned())?
+}
+
+/// The default log locations and the prices of the data directory. It reads no saved hours.
+fn stats_source(records: &std::path::Path) -> Source {
+    let prices = records.parent().map_or_else(Prices::default, Prices::load);
+    let source = Source::new(meter::default_dirs(), prices);
+    match meter::home_dir() {
+        Some(home) => source.with_mcp_home(home),
+        None => source,
+    }
 }

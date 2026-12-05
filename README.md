@@ -324,7 +324,8 @@ sends the request with your saved key. Your Claude requests do not go through Be
 5. **WARNING:** The task and the files that it names go to this provider. A free provider can
    keep them or train a model on them. Then turn on **Allow delegation** for the provider.
 
-The plugin starts `beaver mcp`. It has no hooks. It does not change `ANTHROPIC_BASE_URL`, and it
+The plugin starts `beaver mcp`. It has a skill, `delegate`, that tells Claude which tasks to give
+to a provider and to check each reply. It has no hooks. It does not change `ANTHROPIC_BASE_URL`, and it
 does not read a sign-in file.
 
 ```mermaid
@@ -340,6 +341,7 @@ flowchart LR
 | `beaver-models` | The models of the providers with delegation on: free mark, price for 1M tokens, age of the list. Options: `provider`, `query`, `free`, `limit` (default 40, maximum 200) |
 | `beaver-delegate` | Send `task` to `model`. Options: `provider` (necessary if more than one provider allows delegation), `files`, `max_output_tokens` (default 8000, maximum 32000) |
 | `beaver-result` | Record `passed` (true or false) for the `id` of a delegated task |
+| `beaver-stats` | Read the numbers of `beaver meter` and the delegation numbers of `beaver report`, as compact JSON. Option: `days` (1 to 90, default 30). Read only. It needs no provider, and works with delegation off. The output has counts, USD, model names, and tool names. It has no prompt, path, or session id. The delegation numbers cover all time |
 
 These rules apply to `beaver-delegate`:
 

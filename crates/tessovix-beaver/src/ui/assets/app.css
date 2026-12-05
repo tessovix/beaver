@@ -4,6 +4,9 @@
   --text: #f2ede3;
   --muted: #a89e8f;
   --line: #342d24;
+  --edge: #7d705f;
+  --raised: #272119;
+  --on-bar: #14110d;
   --bar: #e8742c;
   --bad: #ff8a73;
   --ok: #6fcf8f;
@@ -18,6 +21,9 @@
     --text: #1f1a14;
     --muted: #655b4f;
     --line: #e2d9c8;
+    --edge: #857866;
+    --raised: #f0e9da;
+    --on-bar: #ffffff;
     --bar: #b4531a;
     --bad: #a32d1a;
     --ok: #1e7a3c;
@@ -120,8 +126,11 @@ td.bar { width: 40%; min-width: 11rem; }
 #tools tbody th { min-width: 10rem; white-space: normal; overflow-wrap: anywhere; }
 #notes { overflow-wrap: anywhere; }
 
-button[aria-current="page"], button.primary { border-color: var(--bar); }
-button[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--bar); }
+button { min-height: 44px; border-color: var(--edge); background: var(--raised); }
+button:hover:not(:disabled) { border-color: var(--bar); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button[aria-current="page"] { border-color: var(--bar); box-shadow: inset 0 -3px 0 var(--bar); }
+button.primary, button[type="submit"] { border-color: var(--bar); background: var(--bar); color: var(--on-bar); font-weight: 700; }
 button:disabled { cursor: default; opacity: 0.5; }
 h3 { margin: 24px 0 8px; font: 700 0.95rem var(--mono); }
 .card h3 { margin-top: 0; }
@@ -140,7 +149,8 @@ h3 { margin: 24px 0 8px; font: 700 0.95rem var(--mono); }
 .message { white-space: pre-line; overflow-wrap: anywhere; }
 .settings { display: flex; flex-direction: column; gap: 8px; max-width: 32rem; }
 .settings label { display: flex; flex-direction: column; }
-.toggle { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+.toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.toggle input { width: 22px; height: 22px; flex: none; accent-color: var(--bar); cursor: pointer; }
 #settings-path, #providers-path { margin-top: 12px; overflow-wrap: anywhere; }
 .key { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .key label { display: flex; flex-direction: column; max-width: 32rem; }

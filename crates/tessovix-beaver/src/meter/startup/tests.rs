@@ -137,3 +137,62 @@ fn a_tie_on_time_prompt_and_model_gives_the_same_startup_each_run() {
         assert!(close(s.startup_cost_usd, 0.000_3), "{}", s.startup_cost_usd);
     }
 }
+
+mod unused_mcp {
+    use std::fs;
+
+    use super::super::{read_file, unused_mcp, unused_section};
+    use super::*;
+
+    const FAKE_TOKEN: &str = "tok-FAKE-0123456789-secret";
+
+    fn tool_line(session: &str, id: &str, tool: &str) -> Value {
+        let mut line = request(session, id, SONNET, 1, [10, 0, 1]);
+        line["message"]["content"] =
+            json!([{"type": "tool_use", "id": format!("t-{id}"), "name": tool, "input": {}}]);
+        line
+    }
+
+    fn home() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("beaver-mcp-out-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let claude = format!(
+            r#"{{"mcpServers":{{"used":{{"env":{{"K":"{FAKE_TOKEN}"}}}},"idle":{{"url":"http://h/{FAKE_TOKEN}"}}}}}}"#
+        );
+        fs::write(dir.join(".claude.json"), claude).unwrap();
+        dir
+    }
+
+    #[test]
+    fn lists_idle_server_in_text_and_json_without_values() {
+        let home = home();
+        let records = collect(&[tool_line("s1", "a1", "mcp__used__go")]);
+        let unused = unused_mcp(&records, &home, &read_file);
+        let mut text = String::new();
+        unused_section(&mut text, unused.as_ref());
+        assert!(text.contains("no call in this period: idle\n"), "{text}");
+        assert!(text.contains("lowers it"));
+        assert!(!text.contains('$'));
+        let json = serde_json::to_string(&unused).unwrap();
+        assert!(json.contains("\"servers\":[\"idle\"]"), "{json}");
+        for out in [&text, &json] {
+            assert!(!out.contains(FAKE_TOKEN) && !out.contains("http://"));
+            assert!(!out.contains(home.to_str().unwrap()));
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn shows_nothing_when_all_servers_have_calls() {
+        let home = home();
+        let records = collect(&[
+            tool_line("s1", "a1", "mcp__used__go"),
+            tool_line("s1", "a2", "mcp__idle__go"),
+        ]);
+        assert!(unused_mcp(&records, &home, &read_file).is_none());
+        let mut text = String::new();
+        unused_section(&mut text, None);
+        assert!(text.is_empty());
+        fs::remove_dir_all(home).unwrap();
+    }
+}

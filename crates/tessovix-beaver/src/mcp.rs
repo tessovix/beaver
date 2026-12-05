@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 mod server;
+mod stats;
 mod tools;
 
 #[cfg(test)]

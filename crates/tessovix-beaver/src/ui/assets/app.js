@@ -172,11 +172,21 @@ function sources(report) {
   );
 }
 
-// The first request of each session. The block stays hidden when the report has no startup.
+// The first request of each session. The block stays hidden when the report has no startup and
+// no unused MCP server. `textContent` shows the server names as text, never as markup.
 function startup(report) {
   const s = report.startup;
-  byId("startup").hidden = !s;
-  if (!s) return;
+  const unused = report.unused_mcp;
+  byId("startup").hidden = !s && !unused;
+  byId("startup-mcp").textContent = unused
+    ? `Configured MCP servers with no call in this period: ${unused.servers.join(", ")}`
+    : "";
+  byId("startup-mcp-note").textContent = unused ? unused.note : "";
+  if (!s) {
+    byId("startup-table").replaceChildren();
+    byId("startup-note").textContent = "";
+    return;
+  }
   table(
     "startup-table",
     ["Measure", "Value"],

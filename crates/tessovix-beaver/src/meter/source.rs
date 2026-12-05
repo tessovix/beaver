@@ -7,7 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::ValueEnum as _;
 
 use super::files::scan_with;
-use super::{Breakdown, Filter, LogFormat, Summary, breakdown, history, hours, scan, summarize};
+use super::{
+    Breakdown, Filter, LogFormat, Summary, breakdown, history, hours, scan, startup, summarize,
+};
 use crate::price::Prices;
 
 #[cfg(test)]
@@ -25,6 +27,8 @@ pub struct Source {
     format: LogFormat,
     /// The saved hours file. `None`: the report does not read or write it.
     history: Option<PathBuf>,
+    /// The home directory to read the MCP server names from. `None`: the report has no such list.
+    mcp_home: Option<PathBuf>,
 }
 
 impl Source {
@@ -35,6 +39,7 @@ impl Source {
             prices,
             format: LogFormat::default(),
             history: None,
+            mcp_home: None,
         }
     }
 
@@ -51,6 +56,14 @@ impl Source {
         self
     }
 
+    /// The same source that lists the MCP servers in the configuration of Claude Code under
+    /// `home` with no call in the period. Beaver reads the server names only. Use it only for the
+    /// default log locations.
+    pub fn with_mcp_home(mut self, home: PathBuf) -> Self {
+        self.mcp_home = Some(home);
+        self
+    }
+
     /// Reads the logs and computes the report of the last `days` days.
     ///
     /// A report with a project filter does not use the saved hours, which have no project.
@@ -61,6 +74,13 @@ impl Source {
         let filter = Filter { since_ms, project };
         let records = scan(&self.dirs, filter, self.format)?;
         let mut summary = summarize(&records, &self.prices);
+        if let Some(home) = self
+            .mcp_home
+            .as_deref()
+            .filter(|_| self.format == LogFormat::ClaudeCode)
+        {
+            summary.unused_mcp = startup::unused_mcp(&records, home, &startup::read_file);
+        }
         if let Some(file) = history {
             let scanned = hours::of_records(&records, &self.prices);
             let agent = self.format.name();

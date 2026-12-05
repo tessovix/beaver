@@ -344,3 +344,25 @@ fn a_pause_that_ended_does_not_show_at_the_time_of_the_read() {
     assert!(!shown(1_000));
     assert!(!shown(5_000));
 }
+
+#[tokio::test]
+async fn the_view_tells_if_the_plugin_is_on_and_shows_no_value() {
+    let rig = Rig::start().await;
+    let off = ok(rig.get("/api/providers").await).await;
+    assert_eq!(off["plugin_enabled"], false);
+    let file = rig.home.0.join(".claude/settings.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"enabledPlugins":{"beaver@tessovix":true},"secret":"TOPSECRET"}"#,
+    )
+    .unwrap();
+    let text = rig.get("/api/providers").await.text().await.unwrap();
+    assert!(!text.contains("TOPSECRET"));
+    let on: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(on["plugin_enabled"], true);
+    std::fs::write(&file, "{bad json TOPSECRET").unwrap();
+    let text = rig.get("/api/providers").await.text().await.unwrap();
+    assert!(!text.contains("TOPSECRET"));
+    assert!(text.contains(r#""plugin_enabled":false"#));
+}

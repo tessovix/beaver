@@ -11,6 +11,8 @@ const STATE_TEXT = {
 const MANUAL_TEXT =
   "Beaver in a container cannot change this file. On the host, set this key to this value.";
 
+const PLUGIN_HINT = "Claude subscription? Do not connect here. Use the plugin: see Home.";
+
 // The change on the page that waits for Confirm.
 let pending = null;
 // The number of the newest preview request. An older reply does not change the page.
@@ -86,6 +88,7 @@ function agentCard(agent, url) {
   if (!["connected", "not_connected"].includes(agent.state)) {
     card.append(element("p", STATE_TEXT[agent.state], STATE_LEVEL[agent.state] ?? "chip"));
   }
+  if (agent.id === "claude-code") card.append(element("p", PLUGIN_HINT, "hint"));
   const value = targetValue(agent, url);
   if (value) card.append(snippet(agent, value));
   if (manual) {

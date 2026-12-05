@@ -120,6 +120,10 @@ pub struct Summary {
     /// The first request of each session. `None` if no session counts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) startup: Option<super::startup::Startup>,
+    /// Configured MCP servers (Claude Code only) with no call in the period. `None` if there is
+    /// none. The logs cannot prove a cost for each server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) unused_mcp: Option<super::startup::UnusedMcp>,
     pub(super) note: &'static str,
 }
 

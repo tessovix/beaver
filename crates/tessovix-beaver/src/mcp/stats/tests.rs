@@ -1,0 +1,134 @@
+#![allow(clippy::unwrap_used, reason = "test code")]
+//! The tool `beaver-stats`. All data here is invented.
+
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use super::{Source, days_of, stats};
+use crate::meter::time::format_utc;
+use crate::price::Prices;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("beaver-stats-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+const FAKE_PATH: &str = "/w/SECRET-PATH-MARKER";
+const FAKE_SESSION: &str = "SESSION-5d1e-FAKE";
+
+/// A log with two requests of today, with a fake path and a fake session id.
+fn source(tmp: &TempDir) -> Source {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let time = format_utc(now);
+    let line = |id: &str| {
+        json!({"type": "assistant", "sessionId": FAKE_SESSION, "requestId": id,
+            "timestamp": time, "cwd": FAKE_PATH,
+            "message": {"id": id, "model": "claude-sonnet-4",
+                "content": [{"type": "tool_use", "id": "t", "name": "Read",
+                    "input": {"file_path": FAKE_PATH}}],
+                "usage": {"input_tokens": 1000, "output_tokens": 10}}})
+        .to_string()
+    };
+    let dir = tmp.0.join("logs");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("s.jsonl"), [line("a"), line("b")].join("\n")).unwrap();
+    Source::new(vec![dir], Prices::default())
+}
+
+#[test]
+fn a_valid_call_gives_the_numbers_and_no_path_or_session_id() {
+    let tmp = TempDir::new();
+    // No delegation records: delegation is off.
+    let text = stats(&source(&tmp), &tmp.0.join("delegations.jsonl"), 7).unwrap();
+    let got: Value = serde_json::from_str(&text).unwrap();
+    for key in [
+        "days",
+        "totals",
+        "cache_hit_share",
+        "token_types",
+        "models",
+        "tools",
+    ] {
+        assert!(got.get(key).is_some(), "{key}: {text}");
+    }
+    assert_eq!(got["days"], 7);
+    assert_eq!(got["totals"]["requests"], 2);
+    assert_eq!(got["models"][0]["model"], "claude-sonnet-4");
+    assert_eq!(got["delegation_all_time"]["calls"], 0);
+    for secret in [FAKE_PATH, FAKE_SESSION, "SECRET-PATH", "SESSION-5d1e"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+    assert!(text.len() < 6 * 1024);
+}
+
+#[test]
+fn a_read_error_gives_a_text_with_no_path() {
+    let tmp = TempDir::new();
+    let missing = Source::new(vec![tmp.0.join("SECRET-PATH-MARKER")], Prices::default());
+    let error = stats(&missing, &tmp.0.join("delegations.jsonl"), 7).unwrap_err();
+    assert!(
+        !error.contains("SECRET-PATH") && !error.contains("beaver-stats-"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_days_have_a_range_and_a_default() {
+    assert_eq!(days_of(json!({})).unwrap(), 30);
+    assert_eq!(days_of(json!({"days": 1})).unwrap(), 1);
+    assert_eq!(days_of(json!({"days": 90})).unwrap(), 90);
+    for bad in [
+        json!({"days": 0}),
+        json!({"days": 91}),
+        json!({"days": -1}),
+        json!({"days": "x"}),
+        json!({"days": 1.5}),
+        json!({"days": 5, "path": "/x"}),
+    ] {
+        let error = days_of(bad).unwrap_err();
+        assert!(
+            error.starts_with("the arguments are not correct"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_name_with_a_control_character_or_over_100_chars_is_dropped() {
+    let summary = json!({
+        "models": [{"model": "good"}, {"model": "bad\nname"}, {"model": "x".repeat(101)}],
+        "tools": [{"name": "Read"}, {"name": "a\u{1b}b"}],
+        "unused_mcp": {"servers": ["ok", "no\tpe"], "note": "n"},
+    });
+    let text = super::compose(&summary, 7, &crate::delegate::Summary::default());
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(got["models"], json!([{"model": "good"}]));
+    assert_eq!(got["tools"], json!([{"name": "Read"}]));
+    assert_eq!(got["unused_mcp"]["servers"], json!(["ok"]));
+}
+
+#[test]
+fn the_lists_have_a_cap() {
+    let models: Vec<_> = (0..20).map(|n| json!({"model": format!("m{n}")})).collect();
+    let tools: Vec<_> = (0..30).map(|n| json!({"name": format!("t{n}")})).collect();
+    let summary = json!({"models": models, "tools": tools});
+    let text = super::compose(&summary, 7, &crate::delegate::Summary::default());
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(got["models"].as_array().unwrap().len(), 10);
+    assert_eq!(got["tools"].as_array().unwrap().len(), 15);
+}

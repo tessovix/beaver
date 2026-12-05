@@ -102,7 +102,7 @@ async function finishAdd(provider, id, checked, verdict) {
   showProviders(view);
   const free = verdict.models.free;
   const found = `${count(verdict.models.list.length)} models found, ${count(free)} free.`;
-  addStatus(`${provider.name} is ready. ${found}`);
+  addStatus(`${provider.name} is ready. ${found} Next: allow delegation so Claude Code can use it.`);
   byId("add-provider").hidden = true;
   byId("add-done").hidden = false;
   byId("add-beaver-key").focus();

@@ -44,7 +44,15 @@ fn ping_and_the_tool_list_reply() {
     let got = reply(request("tools/list", json!({})));
     let tools = got["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["beaver-models", "beaver-delegate", "beaver-result"]);
+    assert_eq!(
+        names,
+        [
+            "beaver-models",
+            "beaver-delegate",
+            "beaver-result",
+            "beaver-stats"
+        ]
+    );
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object");
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);

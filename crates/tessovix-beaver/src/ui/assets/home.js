@@ -1,8 +1,18 @@
-// The Home view: 3 steps, the address of the proxy, and the numbers of the last 30 days.
+// The Home view: two tracks (delegation and proxy), and the numbers of the last 30 days.
 // Names in the JSON come from files: put them in text nodes only.
 "use strict";
 
 const HOME_DAYS = 30;
+const PLUGIN_COMMANDS = [
+  "claude plugin marketplace add tessovix/beaver",
+  "claude plugin install beaver@tessovix",
+];
+const DELEGATE_STEPS = [
+  ["Add a provider", "Save the address and the key of a provider.", "providers", "Open Providers"],
+  ["Allow delegation", "Tell Beaver that Claude can give tasks to a provider.", "providers",
+    "Open Providers"],
+  ["Install the Claude Code plugin", "Run these two commands in a terminal.", null, null],
+];
 const HOME_STEPS = [
   ["Add a provider", "Save the address and the key of a provider.", "providers", "Open Providers"],
   ["Make a Beaver key", "Your agent uses this key for the proxy.", "key", "Go to Connect"],
@@ -12,13 +22,27 @@ const HOME_STEPS = [
 
 const homeStatus = (text) => (byId("home-status").textContent = text);
 
+// The two install commands, each with a Copy button.
+function installCommands() {
+  const list = element("ul", undefined, "rows install-commands");
+  for (const command of PLUGIN_COMMANDS) {
+    const row = element("li", undefined, "row");
+    row.append(element("code", command), copyControl(command, command));
+    list.append(row);
+  }
+  return list;
+}
+
 function stepItem([title, hint, view, label], done) {
   const item = element("li", undefined, done ? "step done" : "step");
   const mark = element("span", done ? "Done" : "To do", done ? "mark ok" : "mark");
   const text = element("div");
   text.append(element("strong", title), element("p", hint, "hint"));
+  if (!view && !done) {
+    text.append(installCommands(), element("p", "Restart Claude Code after the install.", "hint"));
+  }
   item.append(mark, text);
-  if (!done) {
+  if (view && !done) {
     const open = element("button", label);
     open.type = "button";
     open.setAttribute("aria-label", `${label} for the step: ${title}`);
@@ -115,7 +139,17 @@ function showSteps(providers, agents) {
     providers.beaver_key,
     agents.agents.some((agent) => agent.state === "connected"),
   ];
-  byId("home-steps").replaceChildren(...HOME_STEPS.map((step, i) => stepItem(step, done[i])));
+  const delegateDone = [
+    providers.providers.length > 0,
+    providers.providers.some((provider) => provider.delegate),
+    providers.plugin_enabled === true,
+  ];
+  byId("home-steps").replaceChildren(
+    ...DELEGATE_STEPS.map((step, i) => stepItem(step, delegateDone[i])),
+  );
+  byId("home-proxy-steps").replaceChildren(
+    ...HOME_STEPS.map((step, i) => stepItem(step, done[i])),
+  );
   byId("home-steps-section").hidden = false;
   homeUrl = providers.proxy_url;
   showConnect(homeUrl, homeFormat);
