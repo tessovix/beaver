@@ -80,19 +80,29 @@ fn a_body_over_the_limit_is_refused() {
 #[test]
 fn an_older_version_than_the_saved_one_is_refused() {
     let body = small("2026.11.29.292522");
-    for saved in ["2026.11.30", "2026.11.29.292523", "2027.1.1"] {
+    for saved in ["2026.11.30", "2026.11.30.516bad", "2027.1.1"] {
         let result = signed(&body, Some(saved));
         assert_eq!(result, Err(CatalogError::Old), "{saved}");
     }
     // The same version and an older saved version pass. A broken saved version does not count.
     for saved in [
         "2026.11.29.292522",
+        "2026.11.29.292523",
+        "2026.11.29.516bad",
         "2026.11.29",
         "2026.9.1",
         "not a version",
     ] {
         assert!(signed(&body, Some(saved)).is_ok(), "{saved}");
     }
+}
+
+/// The service sends a version with a hex build id, for example `2026.12.04.516bad`. The build
+/// id has no order: only the date decides.
+#[test]
+fn a_version_with_a_hex_build_id_is_accepted() {
+    let found = signed(&small("2026.12.04.516bad"), Some("2026.12.04.0f3a9c")).unwrap();
+    assert_eq!(found.version, "2026.12.04.516bad");
 }
 
 #[test]
@@ -107,7 +117,17 @@ fn a_version_below_the_floor_is_refused() {
 fn a_reply_that_is_not_a_catalog_is_refused() {
     let one = model("openrouter", "m");
     let long = "1".repeat(41);
-    for version in ["", "v2026.11.30", "2026..1", "2026.11.-1", &long] {
+    for version in [
+        "",
+        "v2026.11.30",
+        "2026..1",
+        "2026.11.-1",
+        "2026.11.30.a.b",
+        "2026.11.30.a-b",
+        "2026.11.30.",
+        "2026.11.30.0123456789abc",
+        &long,
+    ] {
         let body = catalog(version, std::slice::from_ref(&one));
         let result = signed(&body, None);
         assert_eq!(result, Err(CatalogError::NotACatalog), "{version}");
