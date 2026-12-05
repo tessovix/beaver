@@ -20,7 +20,7 @@ mod tests;
 pub use cache::{Cache, CacheError, DUE_MS, GAP_MS, claim, path, record};
 pub use fetch::{FetchError, Reply, TIMEOUT, fetch};
 pub use parse::{CatalogError, accept};
-pub use table::{ROWS, Row, Suggestion, Training, by_base_url, suggestions};
+pub use table::{ROWS, Row, Suggestion, Training, UNCHECKED, by_base_url, suggestions};
 
 /// The address of the catalog.
 pub const URL: &str = "https://api.freellmapi.co/v1/latest";

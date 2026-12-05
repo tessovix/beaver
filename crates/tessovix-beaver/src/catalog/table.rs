@@ -10,6 +10,9 @@ use crate::providers::MessagesAuth;
 
 #[cfg(test)]
 mod tests;
+mod unchecked;
+
+pub use unchecked::UNCHECKED;
 
 /// Does the provider train a model on the data of the user? The order is the order on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -32,6 +35,8 @@ pub struct Row {
     pub name: &'static str,
     /// The base address, without `/v1`, in its saved form.
     pub base_url: &'static str,
+    /// The page where the user makes a key. `None`: the page has no link.
+    pub key_url: Option<&'static str>,
     /// How the Messages API gets the key.
     pub messages_auth: MessagesAuth,
     /// The training label.
@@ -46,12 +51,13 @@ pub struct Row {
     pub note: Option<&'static str>,
 }
 
-/// The suggested platforms. Google and Zhipu are not here: their APIs are not below `/v1`.
+/// The suggested platforms with checked facts. [`UNCHECKED`] has the others. Google and Zhipu are not here: their APIs are not below `/v1`.
 pub const ROWS: [Row; 8] = [
     Row {
         platform: "cloudflare",
         name: "Cloudflare Workers AI",
         base_url: "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::No,
         retention: Some("No retention after the request, with limited exceptions."),
@@ -63,6 +69,7 @@ pub const ROWS: [Row; 8] = [
         platform: "ovh",
         name: "OVHcloud AI Endpoints",
         base_url: "https://oai.endpoints.kepler.ai.cloud.ovh.net",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::Unknown,
         retention: Some(
@@ -78,6 +85,7 @@ pub const ROWS: [Row; 8] = [
         platform: "groq",
         name: "Groq",
         base_url: "https://api.groq.com/openai",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::Unknown,
         retention: Some("No retention by default. Abuse and reliability logs: up to 30 days."),
@@ -89,6 +97,7 @@ pub const ROWS: [Row; 8] = [
         platform: "openrouter",
         name: "OpenRouter",
         base_url: "https://openrouter.ai/api",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::Unknown,
         retention: None,
@@ -100,6 +109,7 @@ pub const ROWS: [Row; 8] = [
         platform: "mistral",
         name: "Mistral",
         base_url: "https://api.mistral.ai",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::Yes,
         retention: None,
@@ -113,6 +123,7 @@ pub const ROWS: [Row; 8] = [
         platform: "cohere",
         name: "Cohere",
         base_url: "https://api.cohere.ai/compatibility",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::Yes,
         retention: None,
@@ -124,6 +135,7 @@ pub const ROWS: [Row; 8] = [
         platform: "nvidia",
         name: "NVIDIA NIM",
         base_url: "https://integrate.api.nvidia.com",
+        key_url: None,
         messages_auth: MessagesAuth::Bearer,
         training: Training::Yes,
         retention: None,
@@ -137,6 +149,7 @@ pub const ROWS: [Row; 8] = [
         platform: "xkiro",
         name: "xKiro",
         base_url: "https://api.xkiro.com",
+        key_url: None,
         messages_auth: MessagesAuth::XApiKey,
         training: Training::Unknown,
         retention: None,
@@ -153,6 +166,7 @@ const ACCOUNT_ID: &str = "ACCOUNT_ID";
 /// stands for one part of a path.
 pub fn by_base_url(base_url: &str) -> Option<&'static Row> {
     ROWS.iter()
+        .chain(UNCHECKED.iter())
         .find(|row| match row.base_url.split_once(ACCOUNT_ID) {
             Some((start, end)) => {
                 let rest = base_url.strip_prefix(start);
@@ -169,19 +183,31 @@ pub struct Suggestion<'a> {
     /// The facts of the table.
     #[serde(flatten)]
     pub row: &'a Row,
+    /// True if the row is in [`ROWS`]. The page shows these rows first.
+    pub reviewed: bool,
     /// The free chat models.
     pub models: Vec<Model>,
 }
 
-/// The rows that have a model in the catalog: first by the training label, then by name.
-pub fn suggestions(mut catalog: Catalog, rows: &[Row]) -> Vec<Suggestion<'_>> {
-    let mut found: Vec<Suggestion> = rows
-        .iter()
-        .filter_map(|row| {
+/// The rows that have a model in the catalog. The `reviewed` rows are first, then the
+/// `unreviewed` rows. In each group, the order is by the training label, then by name.
+pub fn suggestions<'a>(
+    mut catalog: Catalog,
+    reviewed: &'a [Row],
+    unreviewed: &'a [Row],
+) -> Vec<Suggestion<'a>> {
+    let groups = reviewed.iter().map(|row| (row, true));
+    let mut found: Vec<Suggestion> = groups
+        .chain(unreviewed.iter().map(|row| (row, false)))
+        .filter_map(|(row, reviewed)| {
             let models = catalog.platforms.remove(row.platform)?;
-            (!models.is_empty()).then_some(Suggestion { row, models })
+            (!models.is_empty()).then_some(Suggestion {
+                row,
+                reviewed,
+                models,
+            })
         })
         .collect();
-    found.sort_by_key(|suggestion| (suggestion.row.training, suggestion.row.name));
+    found.sort_by_key(|s| (!s.reviewed, s.row.training, s.row.name));
     found
 }

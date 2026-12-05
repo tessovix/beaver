@@ -7,6 +7,8 @@ const TRAINING_TEXT = {
   unknown: "Unknown. Treat it as: trains on your data.",
   yes: "Yes.",
 };
+// The label above the providers whose privacy terms Beaver did not check.
+const UNCHECKED_LABEL = "Not checked by Beaver: privacy unknown";
 const CATALOG_SOURCE = "Source: freellmapi.co free tier, about 30 days late.";
 const LIMITS = [
   ["rpm", "requests a minute"],
@@ -105,7 +107,13 @@ function showCatalog(view) {
   problem.hidden = !view.error;
   catalogChoices = view.providers;
   showChoices();
-  byId("suggestions").replaceChildren(...view.providers.map(suggestionCard));
+  const checked = view.providers.filter((provider) => provider.reviewed);
+  const unchecked = view.providers.filter((provider) => !provider.reviewed);
+  const cards = checked.map(suggestionCard);
+  if (unchecked.length > 0) {
+    cards.push(element("h3", UNCHECKED_LABEL, "flag"), ...unchecked.map(suggestionCard));
+  }
+  byId("suggestions").replaceChildren(...cards);
 }
 
 async function updateCatalog() {

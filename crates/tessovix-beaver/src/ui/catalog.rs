@@ -12,7 +12,8 @@ use super::manage::{Failure, Manage, Shared, accept, blocking};
 use super::models::now_ms;
 use super::providers::store;
 use crate::catalog::{
-    Cache, CacheError, ROWS, Suggestion, TIMEOUT, claim, fetch, path, record, suggestions,
+    Cache, CacheError, ROWS, Suggestion, TIMEOUT, UNCHECKED, claim, fetch, path, record,
+    suggestions,
 };
 
 #[cfg(test)]
@@ -51,7 +52,7 @@ fn view(file: &Path) -> View {
     });
     let due = cache.is_due(now_ms());
     let version = cache.catalog.as_ref().map(|c| c.version.clone());
-    let providers = cache.catalog.map(|c| suggestions(c, &ROWS));
+    let providers = cache.catalog.map(|c| suggestions(c, &ROWS, &UNCHECKED));
     View {
         version,
         error: cache.error,
