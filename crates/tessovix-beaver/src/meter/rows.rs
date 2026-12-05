@@ -131,6 +131,9 @@ pub struct Summary {
     /// The extra cost of a pause that lets the cache go cold. `None` if no cold restart exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) idle_gaps: Option<super::gaps::IdleGaps>,
+    /// The context notices of the hook and the resets after them. `None` if no notice exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) nudges: Option<super::nudges::Nudges>,
     pub(super) note: &'static str,
 }
 

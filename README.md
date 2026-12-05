@@ -23,6 +23,8 @@ cargo build --release -p tessovix-beaver
 | `beaver update [--check]` | Install the newest release, or only check for it. Beaver also does this by itself, at most one time each day |
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
+| `beaver nudge status\|on\|off` | Say if the [context notice](#context-notice) is on, or turn it on or off |
+| `beaver hook context-nudge` | The hook of the plugin that shows the context notice. Claude Code runs it; you do not |
 | `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, off, or not asked yet, or save your answer |
 
 Beaver sends no usage data to Tessovix or to another party unless you answer yes to the
@@ -327,7 +329,7 @@ sends the request with your saved key. Your Claude requests do not go through Be
    keep them or train a model on them. Then turn on **Allow delegation** for the provider.
 
 The plugin starts `beaver mcp`. It has a skill, `delegate`, that tells Claude which tasks to give
-to a provider and to check each reply. It has no hooks. It does not change `ANTHROPIC_BASE_URL`, and it
+to a provider and to check each reply. It has one hook, the [context notice](#context-notice). It does not change `ANTHROPIC_BASE_URL`, and it
 does not read a sign-in file.
 
 ```mermaid
@@ -397,6 +399,33 @@ Beaver adds one line for each delegated request to `delegations.jsonl` in the
 [data directory](#saved-hours): time, provider, model, file count, byte count, tokens, cost,
 duration, and error kind. `beaver-result` adds one line with pass or fail. No line has a task, a
 path, or reply text. `beaver report` shows the totals.
+
+## Context notice
+
+The plugin has a hook that runs when you send a prompt in Claude Code. Before a costly turn, it
+shows you one short notice. Only you see it. The model does not.
+
+- **Big context:** the chat holds 150 000 tokens or more. Each reply reads all of them again.
+  The notice suggests `/clear` for a new topic, or `/compact` for the same topic. It shows again
+  only after 50 000 more tokens, or after a reset.
+- **Cold cache:** you paused for more than 5 minutes, and the chat holds 100 000 tokens or more.
+  The next prompt rewrites the cache. The notice gives an estimate of that cost. It shows one time
+  for each pause.
+
+**NOTE:** The hook reads only the token counts of the last lines of your own transcript, on your
+machine. It never reads your prompt. It does not change a file, and it never blocks a prompt.
+It saves a hash of the session id, token counts, and times in the data directory
+(`nudge-state.json` and `nudges.jsonl`). `beaver meter` uses them to show how many notices a
+reset followed. That shows a link, not a cause. A `/clear` can start a new session, so the count
+can read low.
+
+To turn it off, run `beaver nudge off`, or set `BEAVER_NUDGE=0`. The variable wins over the
+setting. `beaver nudge on` turns it on again.
+
+| Variable | Meaning |
+| --- | --- |
+| `BEAVER_NUDGE` | `0` turns the notice off. `1` turns it on |
+| `BEAVER_NUDGE_TOKENS` | The size of a big context, from 20 000 to 900 000 (default 150 000) |
 
 ## OpenCode with a saved provider
 

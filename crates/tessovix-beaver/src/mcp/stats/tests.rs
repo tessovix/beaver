@@ -218,3 +218,46 @@ fn a_bad_compare_date_gives_a_clear_error() {
     assert_eq!(call.compare_since.as_deref(), Some("2026-11-10"));
     assert!(call_of(json!({"compare_since": 5})).is_err());
 }
+
+#[test]
+fn the_nudges_block_is_in_the_output_with_no_session_id_or_hash() {
+    use crate::nudge::{Event, Kind, events_path};
+    use crate::paths::load_or_create_salt;
+    use crate::profile::salted_hash;
+
+    let tmp = TempDir::new();
+    let hash = salted_hash(&load_or_create_salt(&tmp.0).unwrap(), FAKE_SESSION);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let event = Event {
+        ts_ms: now_ms,
+        kind: Kind::Big,
+        session_hash: hash.clone(),
+        tokens_bucket: 150_000,
+    };
+    std::fs::write(
+        events_path(&tmp.0),
+        format!("{}\n", serde_json::to_string(&event).unwrap()),
+    )
+    .unwrap();
+    let source = source(&tmp).with_nudges(tmp.0.clone());
+    let text = stats(&source, &tmp.0.join("delegations.jsonl"), 7, None).unwrap();
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(got["nudges"]["shown"], 1);
+    assert_eq!(got["nudges"]["big"], 1);
+    for secret in [FAKE_SESSION, hash.as_str()] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+    // With no event, the block is not there.
+    let tmp = TempDir::new();
+    let source = source_with_nudges_only(&tmp);
+    let text = stats(&source, &tmp.0.join("delegations.jsonl"), 7, None).unwrap();
+    let got: Value = serde_json::from_str(&text).unwrap();
+    assert!(got.get("nudges").is_none());
+}
+
+fn source_with_nudges_only(tmp: &TempDir) -> Source {
+    source(tmp).with_nudges(tmp.0.clone())
+}

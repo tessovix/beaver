@@ -1,0 +1,164 @@
+//! The pure decision: which notice, if any, the user sees before this turn.
+//!
+//! - Notice `Big`: the prompt has the threshold tokens or more. After a notice, it shows again
+//!   only if the context grew by 50 000 tokens, or after a reset (the prompt is below 50% of the
+//!   level of the last notice).
+//! - Notice `Cold`: the last reply is more than 5 minutes old and the prompt has 100 000 tokens
+//!   or more. It shows once for each pause, keyed by the time of the last reply.
+//! - `Cold` wins over `Big`. The user never sees both in one turn.
+
+use serde::{Deserialize, Serialize};
+
+use super::config::Config;
+use crate::price::Price;
+
+const COLD_AFTER_MS: u64 = 5 * 60_000;
+const COLD_MIN_TOKENS: u64 = 100_000;
+const REGROW_TOKENS: u64 = 50_000;
+const ROUND_TOKENS: u64 = 10_000;
+const MINUTE_MS: u64 = 60_000;
+
+/// The last main reply of the transcript.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    /// The time of the reply line, in Unix milliseconds.
+    pub ts_ms: u64,
+    /// New input, cache read, and cache write tokens of the reply.
+    pub prompt_tokens: u64,
+    /// The price row of the model of the reply, if the table has one.
+    pub price: Option<Price>,
+}
+
+/// What the hook remembers of one session. A value of 0 means none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionState {
+    /// The prompt tokens at the last notice. 0 after a reset.
+    #[serde(default)]
+    pub tokens: u64,
+    /// The time of the last notice.
+    #[serde(default)]
+    pub notice_ms: u64,
+    /// The time of the last reply of the pause that had a `Cold` notice.
+    #[serde(default)]
+    pub pause_key: u64,
+    /// The last change of this entry. The cap of the state file uses it.
+    #[serde(default)]
+    pub updated_ms: u64,
+}
+
+/// The kind of a notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// The context is big.
+    Big,
+    /// The cache is cold.
+    Cold,
+}
+
+/// A notice for the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// The kind.
+    pub kind: Kind,
+    /// The text.
+    pub text: String,
+}
+
+/// The notice for this turn. `now_ms` is the time now, in Unix milliseconds.
+pub fn decide(
+    snapshot: &Snapshot,
+    state: &SessionState,
+    config: &Config,
+    now_ms: u64,
+) -> Option<Notice> {
+    if !config.enabled {
+        return None;
+    }
+    let tokens = snapshot.prompt_tokens;
+    let pause_ms = now_ms.saturating_sub(snapshot.ts_ms);
+    if pause_ms > COLD_AFTER_MS && tokens >= COLD_MIN_TOKENS && state.pause_key != snapshot.ts_ms {
+        return Some(Notice {
+            kind: Kind::Cold,
+            text: cold_text(snapshot, pause_ms),
+        });
+    }
+    if tokens >= config.threshold && is_new_level(state.tokens, tokens) {
+        return Some(Notice {
+            kind: Kind::Big,
+            text: format!(
+                "Beaver: this chat holds about {}k tokens, and each reply reads all of them \
+                 again. For a new topic, run /clear. For the same topic, run /compact.",
+                thousands(tokens)
+            ),
+        });
+    }
+    None
+}
+
+/// True if the user did not see a `Big` notice at this level.
+fn is_new_level(last: u64, tokens: u64) -> bool {
+    last == 0 || tokens >= last.saturating_add(REGROW_TOKENS) || is_reset(last, tokens)
+}
+
+fn is_reset(last: u64, tokens: u64) -> bool {
+    tokens.saturating_mul(2) < last
+}
+
+/// The state after this turn. A reset clears the level, so a later growth can show a notice.
+pub fn next_state(
+    snapshot: &Snapshot,
+    state: &SessionState,
+    notice: Option<&Notice>,
+    now_ms: u64,
+) -> SessionState {
+    let tokens = snapshot.prompt_tokens;
+    match notice {
+        Some(notice) => SessionState {
+            tokens,
+            notice_ms: now_ms,
+            pause_key: if notice.kind == Kind::Cold {
+                snapshot.ts_ms
+            } else {
+                state.pause_key
+            },
+            updated_ms: now_ms,
+        },
+        None if state.tokens > 0 && is_reset(state.tokens, tokens) => SessionState {
+            tokens: 0,
+            updated_ms: now_ms,
+            ..*state
+        },
+        None => *state,
+    }
+}
+
+fn cold_text(snapshot: &Snapshot, pause_ms: u64) -> String {
+    let tokens = snapshot.prompt_tokens;
+    let cost = snapshot
+        .price
+        .map(|p| tokens as f64 * (p.cache_write - p.cache_read) / 1_000_000.0)
+        .filter(|usd| usd.is_finite() && *usd >= 0.0)
+        .map_or_else(String::new, |usd| format!(" (about ${usd:.2})"));
+    format!(
+        "Beaver: you paused {} minutes, so the cache is cold. Your next prompt rewrites about \
+         {}k tokens{cost}. For a new topic, run /clear first.",
+        pause_ms / MINUTE_MS,
+        thousands(tokens)
+    )
+}
+
+/// Tokens to the nearest 10 000, in thousands.
+fn thousands(tokens: u64) -> u64 {
+    round_tokens(tokens) / 1000
+}
+
+/// Tokens to the nearest 10 000.
+pub(super) fn round_tokens(tokens: u64) -> u64 {
+    tokens.saturating_add(ROUND_TOKENS / 2) / ROUND_TOKENS * ROUND_TOKENS
+}
+
+/// The one JSON object that the hook prints. Only the user sees `systemMessage`.
+pub fn output(notice: &Notice) -> String {
+    serde_json::json!({ "systemMessage": notice.text }).to_string()
+}

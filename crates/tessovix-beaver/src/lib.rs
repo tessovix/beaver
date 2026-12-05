@@ -10,6 +10,7 @@ pub mod mcp;
 pub mod meter;
 pub mod models;
 pub mod money;
+pub mod nudge;
 pub mod paths;
 pub mod ports;
 pub mod price;

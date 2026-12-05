@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::nudge::NudgeSettings;
 use crate::ports::MIN_PORT;
 use crate::price::Prices;
 use crate::serve::{LocalBackend, LocalBackendError};
@@ -42,6 +43,9 @@ pub struct Settings {
     /// The usage report.
     #[serde(default)]
     pub telemetry: TelemetrySettings,
+    /// The context notice of the Claude Code hook.
+    #[serde(default)]
+    pub nudge: NudgeSettings,
 }
 
 /// How Beaver updates itself.
@@ -145,6 +149,7 @@ impl Default for Settings {
             money: MoneySettings::default(),
             update: UpdateSettings::default(),
             telemetry: TelemetrySettings::default(),
+            nudge: NudgeSettings::default(),
         }
     }
 }

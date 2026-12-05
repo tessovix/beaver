@@ -261,7 +261,9 @@ fn a_file_of_the_first_version_maps_enabled_to_the_new_answer() {
     // A save writes the new format.
     loaded.save(&dir.file()).unwrap();
     let text = std::fs::read_to_string(dir.file()).unwrap();
-    assert!(text.contains(r#""answer": "no""#) && !text.contains("enabled"));
+    let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(saved["telemetry"]["answer"], "no");
+    assert!(saved["telemetry"].get("enabled").is_none());
 }
 
 #[test]
