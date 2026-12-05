@@ -91,10 +91,15 @@ byId("settings").addEventListener("submit", async (event) => {
     port: Number(form.port.value),
     ui_port: Number(form.ui_port.value),
     local: url || model ? { url, model } : null,
-    // The Money view owns `money`, and the update and usage report settings have no field in
-    // this form. The form keeps them as they are.
+    // The Money view owns `money`, and the update, usage report, and context notice settings
+    // have no field in this form. The form keeps them as they are.
     ...(saved
-      ? { money: saved.money, update: saved.update, telemetry: saved.telemetry }
+      ? {
+          money: saved.money,
+          update: saved.update,
+          telemetry: saved.telemetry,
+          nudge: saved.nudge,
+        }
       : {}),
   };
   settingsStatus("Saving…");

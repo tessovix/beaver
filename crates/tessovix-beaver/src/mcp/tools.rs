@@ -148,6 +148,10 @@ async fn stats(context: &Context, call: stats::Call) -> Result<String, String> {
 fn stats_source(records: &std::path::Path) -> Source {
     let prices = records.parent().map_or_else(Prices::default, Prices::load);
     let source = Source::new(meter::default_dirs(), prices);
+    let source = match records.parent() {
+        Some(data) => source.with_nudges(data.to_path_buf()),
+        None => source,
+    };
     match meter::home_dir() {
         Some(home) => source.with_mcp_home(home),
         None => source,

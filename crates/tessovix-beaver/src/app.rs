@@ -21,6 +21,7 @@ use crate::ui::{self, Machine, RunInfo};
 use crate::update;
 
 mod keep;
+pub mod nudge;
 pub mod telemetry;
 #[cfg(test)]
 mod tests;
@@ -156,7 +157,9 @@ fn page_source() -> Source {
     let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
     let source = Source::new(meter::default_dirs(), prices);
     let source = match data {
-        Some(data) => source.with_history(meter::history_path(&data)),
+        Some(data) => source
+            .with_history(meter::history_path(&data))
+            .with_nudges(data),
         None => source,
     };
     match meter::home_dir() {

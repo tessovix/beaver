@@ -1,5 +1,5 @@
 //! `beaver` command line. With no command, it runs the proxy and the web page. The commands are
-//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update`, `mcp` and `telemetry`.
+//! `serve`, `report`, `meter`, `ui`, `setup`, `autostart`, `update`, `mcp`, `telemetry`, `nudge` and `hook`.
 
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
@@ -132,6 +132,32 @@ enum Cmd {
         #[arg(value_enum)]
         action: TelemetryAction,
     },
+    /// Show, or turn on or off, the context notice of the Claude Code plugin.
+    Nudge {
+        #[arg(value_enum)]
+        action: NudgeAction,
+    },
+    /// Run a hook of a coding agent. Hooks read standard input and never fail.
+    Hook {
+        #[command(subcommand)]
+        hook: Hook,
+    },
+}
+
+#[derive(Subcommand)]
+enum Hook {
+    /// Tell the user to run /clear or /compact before a costly turn (UserPromptSubmit hook).
+    ContextNudge,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum NudgeAction {
+    /// Say if the notice is on, and why.
+    Status,
+    /// Turn the notice on in the settings.
+    On,
+    /// Turn the notice off in the settings.
+    Off,
 }
 
 #[derive(Subcommand)]
@@ -240,6 +266,19 @@ async fn run() -> Result<()> {
             println!("{}", telemetry_cmd(action)?);
             Ok(())
         }
+        Cmd::Nudge { action } => {
+            println!("{}", nudge_cmd(action)?);
+            Ok(())
+        }
+        Cmd::Hook {
+            hook: Hook::ContextNudge,
+        } => {
+            // The exit code is always 0: any other code shows "hook failed" to the user.
+            if let Some(output) = app::nudge::hook() {
+                println!("{output}");
+            }
+            Ok(())
+        }
     }
 }
 
@@ -249,6 +288,14 @@ fn telemetry_cmd(action: TelemetryAction) -> Result<String> {
         TelemetryAction::Status => app::telemetry::status(),
         TelemetryAction::On => app::telemetry::set(true),
         TelemetryAction::Off => app::telemetry::set(false),
+    }
+}
+
+fn nudge_cmd(action: NudgeAction) -> Result<String> {
+    match action {
+        NudgeAction::Status => app::nudge::status(),
+        NudgeAction::On => app::nudge::set(true),
+        NudgeAction::Off => app::nudge::set(false),
     }
 }
 
@@ -311,7 +358,9 @@ fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter:
     let source = meter::Source::new(dirs, prices).with_format(format);
     // The saved hours are of the default locations only.
     let source = match data.filter(|_| default_locations) {
-        Some(data) => source.with_history(meter::history_path(&data)),
+        Some(data) => source
+            .with_history(meter::history_path(&data))
+            .with_nudges(data),
         None => source,
     };
     Ok(match meter::home_dir().filter(|_| default_locations) {

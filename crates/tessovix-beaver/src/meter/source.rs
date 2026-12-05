@@ -6,12 +6,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::ValueEnum as _;
 
+use super::collect::Records;
 use super::compare;
 use super::files::scan_with;
+use super::nudges::{self, Nudges};
 use super::{
     Breakdown, Compare, CompareError, Filter, LogFormat, Summary, breakdown, history, hours, scan,
     startup, summarize,
 };
+use crate::nudge::{events_path, read_events};
+use crate::paths::load_or_create_salt;
 use crate::price::Prices;
 
 #[cfg(test)]
@@ -31,6 +35,8 @@ pub struct Source {
     history: Option<PathBuf>,
     /// The home directory to read the MCP server names from. `None`: the report has no such list.
     mcp_home: Option<PathBuf>,
+    /// The data directory that holds the events of the context notice. `None`: no nudges block.
+    nudge_dir: Option<PathBuf>,
 }
 
 impl Source {
@@ -42,6 +48,7 @@ impl Source {
             format: LogFormat::default(),
             history: None,
             mcp_home: None,
+            nudge_dir: None,
         }
     }
 
@@ -66,13 +73,21 @@ impl Source {
         self
     }
 
+    /// The same source that reads the events of the context notice in the data directory `dir`.
+    /// Use it only for the default log locations: the events match the sessions of those logs.
+    pub fn with_nudges(mut self, dir: PathBuf) -> Self {
+        self.nudge_dir = Some(dir);
+        self
+    }
+
     /// Reads the logs and computes the report of the last `days` days.
     ///
     /// A report with a project filter does not use the saved hours, which have no project.
     /// Fails if no directory can be read, or if the system clock is before 1970.
     pub fn report(&self, days: u32, project: Option<String>) -> io::Result<Summary> {
         let since_ms = since_ms(days)?;
-        let history = self.history.as_deref().filter(|_| project.is_none());
+        let all_projects = project.is_none();
+        let history = self.history.as_deref().filter(|_| all_projects);
         let filter = Filter { since_ms, project };
         let records = scan(&self.dirs, filter, self.format)?;
         let mut summary = summarize(&records, &self.prices);
@@ -82,6 +97,13 @@ impl Source {
             .filter(|_| self.format == LogFormat::ClaudeCode)
         {
             summary.unused_mcp = startup::unused_mcp(&records, home, &startup::read_file);
+        }
+        // The sessions of a project filter are only a part, so a notice would look not followed.
+        let nudge_dir = self.nudge_dir.as_deref();
+        if let Some(dir) =
+            nudge_dir.filter(|_| all_projects && self.format == LogFormat::ClaudeCode)
+        {
+            summary.nudges = nudge_block(&records, dir, since_ms);
         }
         if let Some(file) = history {
             let scanned = hours::of_records(&records, &self.prices);
@@ -116,6 +138,17 @@ impl Source {
         let records = scan_with(&self.dirs, filter, self.format, true)?;
         Ok(breakdown(&records, &self.prices))
     }
+}
+
+/// The nudges block from the events file in `dir`, for the events since `since_ms`.
+fn nudge_block(records: &Records, dir: &Path, since_ms: u64) -> Option<Nudges> {
+    let mut events = read_events(&events_path(dir));
+    events.retain(|event| event.ts_ms >= since_ms);
+    if events.is_empty() {
+        return None;
+    }
+    let salt = load_or_create_salt(dir).ok()?;
+    nudges::of_records(records, &events, &salt)
 }
 
 /// The start of the last `days` days, in Unix milliseconds.
