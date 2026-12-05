@@ -258,8 +258,12 @@ fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter:
     let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
     let source = meter::Source::new(dirs, prices).with_format(format);
     // The saved hours are of the default locations only.
-    Ok(match data.filter(|_| default_locations) {
+    let source = match data.filter(|_| default_locations) {
         Some(data) => source.with_history(meter::history_path(&data)),
+        None => source,
+    };
+    Ok(match meter::home_dir().filter(|_| default_locations) {
+        Some(home) => source.with_mcp_home(home),
         None => source,
     })
 }

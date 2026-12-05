@@ -152,8 +152,12 @@ fn page_source() -> Source {
     let data = data_dir();
     let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
     let source = Source::new(meter::default_dirs(), prices);
-    match data {
+    let source = match data {
         Some(data) => source.with_history(meter::history_path(&data)),
+        None => source,
+    };
+    match meter::home_dir() {
+        Some(home) => source.with_mcp_home(home),
         None => source,
     }
 }

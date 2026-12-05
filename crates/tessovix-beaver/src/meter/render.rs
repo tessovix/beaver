@@ -22,6 +22,7 @@ pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     token_types(&mut out, summary);
     groups(&mut out, summary);
     startup::section(&mut out, summary.startup.as_ref());
+    startup::unused_section(&mut out, summary.unused_mcp.as_ref());
     shadow(&mut out, summary);
     sessions(&mut out, summary);
     tools(&mut out, summary);

@@ -193,6 +193,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         saved_only_requests: 0,
         history_note: None,
         startup: startup::of_records(records, prices, all.total_usd()),
+        unused_mcp: None,
         note: format.note(),
     }
 }

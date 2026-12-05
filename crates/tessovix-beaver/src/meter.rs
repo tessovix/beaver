@@ -43,4 +43,5 @@ pub use locations::default_dirs;
 pub use render::{to_json, to_text};
 pub use rows::Summary;
 pub use source::{Source, save_history};
+pub use startup::home_dir;
 pub use summary::summarize;
