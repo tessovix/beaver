@@ -267,3 +267,18 @@ fn failed_counts_proxy_rows_with_an_error_status_only() {
     assert_eq!(json["proxy"]["failed"], 2);
     assert_eq!(json["proxy"]["requests"], 4);
 }
+
+#[test]
+fn the_shadow_row_has_no_usd_and_carries_the_difference_in_its_note() {
+    let row = Saved::subagent_shadow(Some((1.015, 2)));
+    assert_eq!(
+        (row.source, row.usd, row.requests),
+        ("subagent_shadow", None, 2)
+    );
+    assert!(row.note.contains("1.0150 USD less"), "{}", row.note);
+    let worse = Saved::subagent_shadow(Some((-0.5, 1)));
+    assert!(worse.note.contains("0.5000 USD more"), "{}", worse.note);
+    let none = Saved::subagent_shadow(None);
+    assert_eq!((none.usd, none.requests), (None, 0));
+    assert!(none.note.starts_with("unknown."));
+}

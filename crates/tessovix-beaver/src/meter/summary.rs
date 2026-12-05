@@ -6,6 +6,7 @@ use super::collect::Records;
 use super::hours;
 use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
+use super::shadow::subagent_shadow;
 use crate::price::{Price, Prices, Seller};
 
 /// A 1 hour cache write costs this number of times the input price.
@@ -106,7 +107,7 @@ fn share(part: f64, whole: f64) -> f64 {
 }
 
 /// USD of `tokens` for each token type.
-fn cost_by_type(price: &Price, tokens: Tokens) -> [f64; 5] {
+pub(super) fn cost_by_type(price: &Price, tokens: Tokens) -> [f64; 5] {
     let per_million = [
         price.input,
         price.cache_write,
@@ -169,6 +170,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         models: model_rows(models),
         main: main.group(),
         subagents: subagents.group(),
+        subagent_shadow: subagent_shadow(records, prices),
         top_sessions: top_sessions(sessions, records),
         tools: tool_rows(records),
         totals,
