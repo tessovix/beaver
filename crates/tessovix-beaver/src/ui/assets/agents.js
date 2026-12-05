@@ -31,38 +31,70 @@ function closePreview() {
   byId("preview").hidden = true;
 }
 
-function agentButton(agent, label, remove, enabled) {
-  const button = element("button", label);
-  button.type = "button";
-  button.disabled = !enabled;
-  button.setAttribute("aria-label", `${label} ${agent.name}`);
-  button.addEventListener("click", () => preview(agent, remove, button));
-  return button;
+const STATE_LEVEL = { connected: "chip ok", not_connected: "chip", other: "chip warn" };
+
+// The Connect switch shows the state. A click opens the preview: only Confirm writes.
+function connectSwitch(agent) {
+  const connected = agent.state === "connected";
+  const label = element("label", undefined, "toggle switch");
+  const box = element("input");
+  box.type = "checkbox";
+  box.setAttribute("role", "switch");
+  box.checked = connected;
+  box.disabled = agent.state === "unavailable";
+  box.setAttribute("aria-label", `Connect ${agent.name}`);
+  box.addEventListener("change", () => {
+    box.checked = connected;
+    preview(agent, connected, box);
+  });
+  label.append(box, element("span", connected ? "Connected" : "Not connected"));
+  return label;
 }
 
-function agentCard(agent) {
+// The value that Beaver sets: Codex needs the /v1 address. A manual agent shows the value.
+function targetValue(agent, url) {
+  if (agent.state === "manual") return agent.value;
+  return agent.id === "codex" ? `${url}/v1` : url;
+}
+
+// The line to paste in the agent, as a name and a value.
+function snippet(agent, value) {
+  const wrap = element("div", undefined, "snippet");
+  wrap.append(
+    element("p", "Paste this in your agent:", "hint"),
+    element("code", `${agent.key} = ${value}`),
+    copyControl(`${agent.key} = ${value}`, `the line for ${agent.name}`),
+  );
+  return wrap;
+}
+
+function agentCard(agent, url) {
   const card = element("section", undefined, "card");
   const list = element("dl", undefined, "facts");
   const manual = agent.state === "manual";
   const rows = [
-    ["State", STATE_TEXT[agent.state]],
     ["File", agent.path ?? "-"],
     ["Key", agent.key],
     [manual ? "Value to set" : "Value", agent.value ?? "none"],
   ];
   if (agent.reason) rows.push([manual ? "Note" : "Reason", agent.reason]);
   facts(list, rows);
+  const details = element("details");
+  details.append(element("summary", "Details"), list);
+  card.append(element("h3", agent.name));
+  // The switch text says "Connected" or "Not connected". Other states need a chip.
+  if (!["connected", "not_connected"].includes(agent.state)) {
+    card.append(element("p", STATE_TEXT[agent.state], STATE_LEVEL[agent.state] ?? "chip"));
+  }
+  const value = targetValue(agent, url);
+  if (value) card.append(snippet(agent, value));
   if (manual) {
-    card.append(element("h3", agent.name), list, element("p", MANUAL_TEXT));
+    card.append(element("p", MANUAL_TEXT), details);
     return card;
   }
-  const usable = agent.state !== "unavailable";
   const actions = element("div", undefined, "actions");
-  actions.append(
-    agentButton(agent, "Connect", false, usable && agent.state !== "connected"),
-    agentButton(agent, "Remove", true, agent.state === "connected"),
-  );
-  card.append(element("h3", agent.name), list, actions);
+  actions.append(connectSwitch(agent));
+  card.append(actions, details);
   return card;
 }
 
@@ -75,7 +107,7 @@ async function loadAgents() {
   try {
     const list = await api("/api/agents");
     byId("agents-url").textContent = `A connected agent uses ${list.url}`;
-    byId("agents").replaceChildren(...list.agents.map(agentCard));
+    byId("agents").replaceChildren(...list.agents.map((agent) => agentCard(agent, list.url)));
   } catch (error) {
     byId("agents-url").textContent = "";
     byId("agents").replaceChildren();

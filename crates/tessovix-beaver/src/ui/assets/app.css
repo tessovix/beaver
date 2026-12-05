@@ -6,6 +6,8 @@
   --line: #342d24;
   --bar: #e8742c;
   --bad: #ff8a73;
+  --ok: #6fcf8f;
+  --warn: #e8b84a;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
@@ -18,25 +20,22 @@
     --line: #e2d9c8;
     --bar: #b4531a;
     --bad: #a32d1a;
+    --ok: #1e7a3c;
+    --warn: #8a5a00;
   }
 }
 
 * { box-sizing: border-box; }
 
 body {
-  margin: 0 auto;
-  max-width: 64rem;
-  padding: 24px 16px 64px;
+  margin: 0;
   background: var(--bg);
   color: var(--text);
   font: 15px/1.5 system-ui, sans-serif;
 }
 
-h1, h2 { font-family: var(--mono); line-height: 1.25; }
-h1 { margin: 0; font-size: 1.5rem; }
-h2 { margin: 32px 0 8px; font-size: 1rem; }
-.top p, .hint, #status, legend { color: var(--muted); }
-.top p { margin: 4px 0 0; }
+h2 { font-family: var(--mono); line-height: 1.25; margin: 0 0 8px; font-size: 1.25rem; }
+.hint, #status, legend { color: var(--muted); }
 .hint { margin: 0 0 8px; }
 [hidden] { display: none !important; }
 
@@ -119,7 +118,6 @@ td.bar { width: 40%; min-width: 11rem; }
 #tools tbody th { min-width: 10rem; white-space: normal; overflow-wrap: anywhere; }
 #notes { overflow-wrap: anywhere; }
 
-.views { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 button[aria-current="page"], button.primary { border-color: var(--bar); }
 button[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--bar); }
 button:disabled { cursor: default; opacity: 0.5; }

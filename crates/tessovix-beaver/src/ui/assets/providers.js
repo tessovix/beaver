@@ -210,17 +210,10 @@ function showProviders(view) {
   const problem = byId("providers-error");
   problem.textContent = view.error ?? "";
   problem.hidden = !view.error;
-  byId("beaver-state").textContent = view.beaver_key
-    ? "A Beaver key exists. Beaver cannot show it again."
-    : "No Beaver key exists.";
-  byId("beaver-url").textContent = view.proxy_url
-    ? `Base address of the proxy: ${view.proxy_url} (some agents need ${view.proxy_url}/v1).`
-    : "The settings file is not valid, so the proxy address is unknown.";
   byId("opencode-config").textContent = view.proxy_url ? openCodeConfig(view.proxy_url) : "";
+  byId("routing").hidden = view.providers.length === 0;
   byId("selected").replaceChildren(...APIS.map((entry) => selection(view, entry)));
-  const cards = view.providers.map(providerCard);
-  if (cards.length === 0) cards.push(element("p", "No provider is saved.", "hint"));
-  byId("providers").replaceChildren(...cards);
+  showProviderList(view);
   byId("providers-path").textContent = `File: ${view.path}`;
   const list = byId("add-provider").elements.preset;
   if (list.options.length === 0) {
@@ -238,14 +231,7 @@ function fillPreset() {
   fields.messages_auth.value = preset?.messages_auth ?? "x-api-key";
 }
 
-// The new key stays on the page only until the next load of the view.
-function hideBeaverKey() {
-  byId("beaver-new").hidden = true;
-  byId("beaver-key").textContent = "";
-}
-
 async function loadProviders() {
-  hideBeaverKey();
   if (!token) {
     providersStatus(NO_TOKEN);
     return;
@@ -271,20 +257,6 @@ byId("add-provider").addEventListener("submit", async (event) => {
     messages_auth: fields.messages_auth.value,
   }, "The provider is saved. Add a key, then select the provider.");
   if (added) fillPreset();
-});
-
-byId("beaver-make").addEventListener("click", async () => {
-  if (!confirm("Make a new Beaver key? The old key stops.")) return;
-  hideBeaverKey();
-  try {
-    const { key } = await api("/api/providers/beaver-key", {});
-    showProviders(await api("/api/providers"));
-    byId("beaver-key").textContent = key;
-    byId("beaver-new").hidden = false;
-    providersStatus("A new Beaver key is ready. Copy it now.");
-  } catch (error) {
-    providersStatus(`No new key: ${error.message}`);
-  }
 });
 
 views.providers = () => {

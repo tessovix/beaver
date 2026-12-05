@@ -6,23 +6,63 @@
   <meta name="color-scheme" content="dark light">
   <title>Beaver</title>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/shell.css">
 </head>
 <body>
-  <header class="top">
-    <h1>Beaver</h1>
-    <p>This page runs on this machine. The report stays on this machine.</p>
-    <nav class="views" aria-label="Views">
-      <button type="button" data-view="overview" aria-current="page">Overview</button>
-      <button type="button" data-view="money">Money</button>
-      <button type="button" data-view="breakdown">Breakdown</button>
-      <button type="button" data-view="agents">Agents</button>
-      <button type="button" data-view="providers">Providers</button>
-      <button type="button" data-view="settings">Settings</button>
-    </nav>
-  </header>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="side-head">
+      <strong class="brand">Beaver</strong>
+      <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="side-body">Menu</button>
+    </div>
+    <div id="side-body" class="side-body">
+      <nav aria-label="Main">
+        <button type="button" data-view="home" aria-current="page">Home</button>
+        <button type="button" data-view="providers">Providers</button>
+        <button type="button" data-view="agents">Agents</button>
+        <button type="button" data-view="usage">Usage</button>
+        <button type="button" data-view="settings">Settings</button>
+      </nav>
+      <div class="side-foot">
+        <p id="proxy-foot" role="status"><span id="proxy-dot" class="dot" aria-hidden="true"></span>
+          <span id="proxy-foot-text">Proxy: checking</span></p>
+        <p class="hint">Beaver runs in the terminal. Close that terminal to stop it.</p>
+      </div>
+    </div>
+  </aside>
 
   <main>
     <noscript><p>This page needs JavaScript. You can also run <code>beaver meter</code>.</p></noscript>
+
+    <div id="view-home">
+      <h2>Home</h2>
+      <p class="hint">This page runs on this machine. The report stays on this machine.</p>
+      <p id="home-status" class="message" role="status"></p>
+      <section id="home-steps-section" hidden>
+        <h3>Start in 3 steps</h3>
+        <ol id="home-steps" class="steps"></ol>
+      </section>
+      <section>
+        <h3>Last 30 days</h3>
+        <dl id="home-kpi" class="tiles"></dl>
+      </section>
+      <section id="home-connect" class="card" hidden>
+        <h3>Connect</h3>
+        <div class="tabs" role="group" aria-label="API format">
+          <button type="button" data-format="openai" aria-pressed="true">OpenAI</button>
+          <button type="button" data-format="anthropic" aria-pressed="false">Anthropic Messages</button>
+        </div>
+        <ul id="home-rows" class="rows"></ul>
+      </section>
+    </div>
+
+    <div id="view-usage" hidden>
+      <h2>Usage</h2>
+      <nav class="tabs" aria-label="Usage views">
+        <button type="button" data-tab="overview" aria-current="page">Overview</button>
+        <button type="button" data-tab="money">Money</button>
+        <button type="button" data-tab="breakdown">Breakdown</button>
+      </nav>
 
     <div id="view-overview">
     <p class="hint">Tokens and cost from the Claude Code logs. The weekday and hour numbers also
@@ -169,6 +209,7 @@
         <p id="breakdown-note" class="hint"></p>
       </div>
     </div>
+    </div>
 
     <div id="view-agents" hidden>
       <h2>Agents</h2>
@@ -187,81 +228,82 @@
     </div>
 
     <div id="view-providers" hidden>
-      <h2>Providers</h2>
+      <div class="title-row">
+        <h2>Providers</h2>
+        <button type="button" id="add-open" class="primary" aria-expanded="false"
+          aria-controls="add-area">Add provider</button>
+      </div>
       <p id="providers-status" class="message" role="status"></p>
       <p id="providers-error" class="message flag" role="alert" hidden></p>
       <div id="providers-body" hidden>
-        <section class="card">
-          <h3>Beaver key</h3>
-          <p id="beaver-state"></p>
-          <p id="beaver-url"></p>
-          <p class="hint">In your agent, set the base address to the proxy. Use the Beaver key as
-            the API key. The proxy then sends the request to the selected provider with the saved
-            key. Without the Beaver key, your agent's own key goes to the default provider.</p>
-          <div id="beaver-new" hidden>
-            <p><strong>Copy this key now. Beaver shows it one time.</strong></p>
-            <p><code id="beaver-key"></code></p>
-          </div>
+        <section id="providers-empty" class="card empty" hidden>
+          <h3>No provider yet</h3>
+          <p>Save the address and the key of a provider. Then Beaver can send requests to it.</p>
           <div class="actions">
-            <button type="button" id="beaver-make">Make a new Beaver key</button>
+            <button type="button" id="add-empty" class="primary">Add provider</button>
           </div>
+        </section>
+        <div id="provider-grid" class="provider-rows"></div>
+        <div id="providers" class="cards"></div>
+
+        <section id="add-area" class="card" aria-labelledby="add-title" hidden>
+          <h3 id="add-title">Add a provider</h3>
+          <form id="add-provider" class="settings">
+            <label>Preset
+              <select name="preset"></select>
+            </label>
+            <label>Name
+              <input type="text" name="name" maxlength="64" required autocomplete="off">
+            </label>
+            <label>Base address
+              <input type="text" name="base_url" maxlength="2048" required autocomplete="off"
+                spellcheck="false" aria-describedby="base-note">
+            </label>
+            <p id="base-note" class="hint">Beaver removes a final /v1.</p>
+            <label>The Messages API sends the key in
+              <select name="messages_auth">
+                <option value="x-api-key">x-api-key header</option>
+                <option value="bearer">Authorization: Bearer header</option>
+              </select>
+            </label>
+            <div class="actions"><button type="submit" class="primary">Add provider</button></div>
+          </form>
+
           <details>
-            <summary>OpenCode with a saved provider</summary>
-            <p class="hint">Put this in your OpenCode config. Replace the two model ids with a
-              model of your provider. Set the variable <code>BEAVER_API_KEY</code> to the Beaver
-              key.</p>
-            <div class="scroll"><pre id="opencode-config"></pre></div>
+            <summary>Suggested free providers</summary>
+            <p class="hint">Beaver asks api.freellmapi.co for this list when you open this view, at
+              most one time each day. The button asks at most one time each minute. The request has
+              no key and none of your data.</p>
+            <p id="catalog-source" class="hint"></p>
+            <p class="hint">"Free only" works only if the model list of the provider shows prices.</p>
+            <p id="catalog-status" class="message" role="status"></p>
+            <p id="catalog-error" class="message flag" hidden></p>
+            <div class="actions">
+              <button type="button" id="catalog-refresh">Update suggestions</button>
+            </div>
+            <div id="suggestions" class="cards"></div>
           </details>
         </section>
 
-        <h3>Selected provider</h3>
-        <p class="hint">One provider for each API. Beaver does not translate between APIs, and
-          does not change the model name.</p>
-        <div id="selected" class="settings"></div>
+        <section id="routing" class="card" aria-labelledby="routing-title" hidden>
+          <h3 id="routing-title">Routing</h3>
+          <p class="hint">One provider for each API. Beaver does not translate between APIs, and
+            does not change the model name.</p>
+          <div id="selected" class="settings"></div>
+        </section>
 
-        <h3>Your providers</h3>
-        <div id="providers" class="cards"></div>
-
-        <h3>Suggested free providers</h3>
-        <p class="hint">Beaver asks api.freellmapi.co for this list when you open this view, at
-          most one time each day. The button asks at most one time each minute. The request has no
-          key and none of your data.</p>
-        <p id="catalog-source" class="hint"></p>
-        <p class="hint">"Free only" works only if the model list of the provider shows prices.</p>
-        <p id="catalog-status" class="message" role="status"></p>
-        <p id="catalog-error" class="message flag" hidden></p>
-        <div class="actions">
-          <button type="button" id="catalog-refresh">Update suggestions</button>
-        </div>
-        <div id="suggestions" class="cards"></div>
-
-        <h3>Add a provider</h3>
-        <form id="add-provider" class="settings">
-          <label>Preset
-            <select name="preset"></select>
-          </label>
-          <label>Name
-            <input type="text" name="name" maxlength="64" required autocomplete="off">
-          </label>
-          <label>Base address
-            <input type="text" name="base_url" maxlength="2048" required autocomplete="off"
-              spellcheck="false" aria-describedby="base-note">
-          </label>
-          <p id="base-note" class="hint">Beaver removes a final /v1.</p>
-          <label>The Messages API sends the key in
-            <select name="messages_auth">
-              <option value="x-api-key">x-api-key header</option>
-              <option value="bearer">Authorization: Bearer header</option>
-            </select>
-          </label>
-          <div class="actions"><button type="submit" class="primary">Add provider</button></div>
-        </form>
-
-        <p id="providers-path" class="hint"></p>
         <p class="hint">Beaver saves each key encrypted, and never shows it again. The encryption
           protects a copied file. It does not protect against a program that runs as your
           user.</p>
-        <p class="flag">Another user of this machine can see the page token.</p>
+        <details>
+          <summary>Advanced</summary>
+          <h4>OpenCode with a saved provider</h4>
+          <p class="hint">Put this in your OpenCode config. Replace the two model ids with a
+            model of your provider. Set the variable <code>BEAVER_API_KEY</code> to the Beaver
+            key.</p>
+          <div class="scroll"><pre id="opencode-config"></pre></div>
+          <p id="providers-path" class="hint"></p>
+        </details>
         <p><a href="https://beaver.tessovix.com/terms/" target="_blank"
           rel="noopener noreferrer">Terms of use</a></p>
       </div>
@@ -270,6 +312,7 @@
     <div id="view-settings" hidden>
       <h2>Settings</h2>
       <p id="settings-status" class="message" role="status"></p>
+      <p class="hint">Note: Another user of this machine can see the page token.</p>
       <div id="settings-body" hidden>
         <form id="settings" class="settings">
           <label>Proxy port
@@ -310,6 +353,7 @@
       </div>
     </div>
   </main>
+</div>
   <!-- app.js calls the heatmap, so this file comes first. -->
   <script src="/heatmap.js" defer></script>
   <script src="/app.js" defer></script>
@@ -321,5 +365,8 @@
   <script src="/rotation.js" defer></script>
   <script src="/money.js" defer></script>
   <script src="/breakdown.js" defer></script>
+  <script src="/providers-grid.js" defer></script>
+  <script src="/home.js" defer></script>
+  <script src="/shell.js" defer></script>
 </body>
 </html>

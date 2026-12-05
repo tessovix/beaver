@@ -73,20 +73,6 @@ async function api(path, body) {
 
 const views = {}; // Each view file adds the function that loads its view.
 
-function showView(name) {
-  for (const button of document.querySelectorAll("[data-view]")) {
-    const view = button.dataset.view;
-    byId(`view-${view}`).hidden = view !== name;
-    if (view === name) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  }
-  views[name]?.();
-}
-
-for (const button of document.querySelectorAll("[data-view]")) {
-  button.addEventListener("click", () => showView(button.dataset.view));
-}
-
 // A bar from 0 to 1 with its value after it.
 function bar(part, label) {
   const cell = element("td", undefined, "bar");
@@ -308,4 +294,4 @@ byId("filter").addEventListener("submit", (event) => {
 byId("filter").addEventListener("change", (event) => {
   if (event.target.name === "days") load();
 });
-load();
+views.overview = load;

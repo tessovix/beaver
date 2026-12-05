@@ -11,8 +11,9 @@ use super::guard::is_local_host;
 use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
-    AGENTS_JS, APP_CSS, APP_JS, BREAKDOWN_JS, CATALOG_JS, HEATMAP_JS, INDEX_HTML, MONEY_JS,
-    Machine, PROVIDERS_JS, RunInfo, SETTINGS_JS, parse_listen, router, shown_address,
+    AGENTS_JS, APP_CSS, APP_JS, BREAKDOWN_JS, CATALOG_JS, HEATMAP_JS, HOME_JS, INDEX_HTML,
+    MONEY_JS, Machine, PROVIDERS_GRID_JS, PROVIDERS_JS, RunInfo, SETTINGS_JS, SHELL_CSS, SHELL_JS,
+    parse_listen, router, shown_address,
 };
 use crate::container::Place;
 use crate::meter::Source;
@@ -176,6 +177,12 @@ async fn page_and_files_have_the_security_headers() {
         ("/providers.js", "text/javascript"),
         ("/catalog.js", "text/javascript"),
         ("/rotation.js", "text/javascript"),
+        ("/models.js", "text/javascript"),
+        ("/money.js", "text/javascript"),
+        ("/shell.css", "text/css"),
+        ("/shell.js", "text/javascript"),
+        ("/home.js", "text/javascript"),
+        ("/providers-grid.js", "text/javascript"),
     ] {
         let response = server.get(path).await;
         assert_eq!(response.status(), 200, "{path}");
@@ -275,7 +282,11 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
     let assets = [
         index.as_str(),
         APP_CSS,
+        SHELL_CSS,
         APP_JS,
+        SHELL_JS,
+        HOME_JS,
+        PROVIDERS_GRID_JS,
         HEATMAP_JS,
         AGENTS_JS,
         SETTINGS_JS,
@@ -289,4 +300,45 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
             assert!(!asset.contains(forbidden), "{forbidden}");
         }
     }
+}
+
+#[test]
+fn every_script_of_the_page_has_a_route_and_each_nav_item_has_a_view() {
+    for file in ["shell.css", "shell.js", "home.js", "providers-grid.js"] {
+        assert!(INDEX_HTML.contains(&format!("/{file}\"")), "{file}");
+    }
+    for view in ["home", "providers", "agents", "usage", "settings"] {
+        assert!(
+            INDEX_HTML.contains(&format!("data-view=\"{view}\"")),
+            "{view}"
+        );
+        assert!(
+            INDEX_HTML.contains(&format!("id=\"view-{view}\"")),
+            "{view}"
+        );
+    }
+    for tab in ["overview", "money", "breakdown"] {
+        assert!(INDEX_HTML.contains(&format!("data-tab=\"{tab}\"")), "{tab}");
+        assert!(INDEX_HTML.contains(&format!("id=\"view-{tab}\"")), "{tab}");
+    }
+}
+
+#[test]
+fn the_page_tells_the_user_that_beaver_runs_in_the_terminal() {
+    let line = "Beaver runs in the terminal. Close that terminal to stop it.";
+    assert!(INDEX_HTML.contains(line));
+    for text in [
+        "Add provider",
+        "Suggested free providers",
+        "aria-current=\"page\"",
+    ] {
+        assert!(INDEX_HTML.contains(text), "{text}");
+    }
+}
+
+#[test]
+fn the_token_note_is_in_settings_and_calm() {
+    let note = "Note: Another user of this machine can see the page token.";
+    assert!(INDEX_HTML.contains(&format!("<p class=\"hint\">{note}</p>")));
+    assert!(!INDEX_HTML.contains("class=\"flag\">Another user"));
 }

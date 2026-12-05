@@ -55,6 +55,10 @@ const CATALOG_JS: &str = include_str!("ui/assets/catalog.js");
 const ROTATION_JS: &str = include_str!("ui/assets/rotation.js");
 const MONEY_JS: &str = include_str!("ui/assets/money.js");
 const BREAKDOWN_JS: &str = include_str!("ui/assets/breakdown.js");
+const SHELL_CSS: &str = include_str!("ui/assets/shell.css");
+const SHELL_JS: &str = include_str!("ui/assets/shell.js");
+const HOME_JS: &str = include_str!("ui/assets/home.js");
+const PROVIDERS_GRID_JS: &str = include_str!("ui/assets/providers-grid.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -133,6 +137,10 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
             "/app.css",
             get(|| asset("text/css; charset=utf-8", APP_CSS)),
         )
+        .route(
+            "/shell.css",
+            get(|| asset("text/css; charset=utf-8", SHELL_CSS)),
+        )
         .route("/app.js", get(|| asset(SCRIPT, APP_JS)))
         .route("/heatmap.js", get(|| asset(SCRIPT, HEATMAP_JS)))
         .route("/agents.js", get(|| asset(SCRIPT, AGENTS_JS)))
@@ -143,6 +151,12 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
         .route("/rotation.js", get(|| asset(SCRIPT, ROTATION_JS)))
         .route("/money.js", get(|| asset(SCRIPT, MONEY_JS)))
         .route("/breakdown.js", get(|| asset(SCRIPT, BREAKDOWN_JS)))
+        .route("/shell.js", get(|| asset(SCRIPT, SHELL_JS)))
+        .route("/home.js", get(|| asset(SCRIPT, HOME_JS)))
+        .route(
+            "/providers-grid.js",
+            get(|| asset(SCRIPT, PROVIDERS_GRID_JS)),
+        )
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(Arc::clone(&source)))
         .merge(breakdown::routes(Arc::clone(&manage), Arc::clone(&source)))
