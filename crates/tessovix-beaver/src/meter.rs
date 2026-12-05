@@ -8,6 +8,7 @@ mod carry;
 mod codex;
 mod collect;
 mod command_code;
+mod compare;
 mod dsh;
 mod files;
 mod format;
@@ -38,6 +39,7 @@ pub use breakdown::{
     Breakdown, breakdown, to_json as breakdown_to_json, to_text as breakdown_to_text,
 };
 pub use collect::{Filter, Records};
+pub use compare::{Compare, CompareError, to_json as compare_to_json, to_text as compare_to_text};
 pub use files::scan;
 pub use format::LogFormat;
 pub use history::history_path;

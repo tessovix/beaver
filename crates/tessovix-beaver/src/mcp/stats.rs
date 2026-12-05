@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::delegate;
-use crate::meter::Source;
+use crate::meter::{CompareError, Source};
 
 #[cfg(test)]
 mod tests;
@@ -41,15 +41,29 @@ const ERROR: &str = "Beaver cannot read its numbers";
 #[serde(deny_unknown_fields)]
 struct Arguments {
     days: Option<u32>,
+    compare_since: Option<String>,
 }
 
-/// The number of days of the call. Fails if the value is not an integer from 1 to 90.
-pub(super) fn days_of(value: Value) -> Result<u32, String> {
-    let Arguments { days } =
-        serde_json::from_value(value).map_err(|e| format!("the arguments are not correct: {e}"))?;
+/// The checked arguments of a call.
+pub(super) struct Call {
+    pub(super) days: u32,
+    /// The date (`YYYY-MM-DD`) for the compare block. The meter checks it when it runs.
+    pub(super) compare_since: Option<String>,
+}
+
+/// The arguments of the call. Fails if `days` is not an integer from 1 to 90, or if another
+/// argument is not known.
+pub(super) fn call_of(value: Value) -> Result<Call, String> {
+    let Arguments {
+        days,
+        compare_since,
+    } = serde_json::from_value(value).map_err(|e| format!("the arguments are not correct: {e}"))?;
     let days = days.unwrap_or(DEFAULT_DAYS);
     if (1..=MAX_DAYS).contains(&days) {
-        return Ok(days);
+        return Ok(Call {
+            days,
+            compare_since,
+        });
     }
     Err(format!(
         "the arguments are not correct: days must be from 1 to {MAX_DAYS}"
@@ -84,9 +98,24 @@ fn clean_field(object: &mut Value, field: &str, name_key: &str) {
 }
 
 /// The meter keys of `summary` and the delegation totals as one JSON text.
-fn compose(summary: &Value, days: u32, delegation: &delegate::Summary) -> String {
+fn compose(
+    summary: &Value,
+    days: u32,
+    delegation: &delegate::Summary,
+    compare: Option<Value>,
+) -> String {
     let mut out = Map::new();
     out.insert("days".to_owned(), json!(days));
+    if let Some(mut compare) = compare {
+        if compare
+            .get("model")
+            .and_then(Value::as_str)
+            .is_some_and(|m| !is_clean(m))
+        {
+            compare.as_object_mut().map(|c| c.remove("model"));
+        }
+        out.insert("compare".to_owned(), compare);
+    }
     for key in KEYS {
         if let Some(value) = summary.get(key) {
             out.insert(key.to_owned(), value.clone());
@@ -126,17 +155,38 @@ fn compose(summary: &Value, days: u32, delegation: &delegate::Summary) -> String
     Value::Object(out).to_string()
 }
 
-/// Reads the meter and the delegation records. An error is a fixed text with no path.
-pub(super) fn stats(source: &Source, records: &Path, days: u32) -> Result<String, String> {
+/// The compare block for the date `since`. An error is a fixed text with no path.
+fn compare_block(source: &Source, since: &str) -> Result<Value, String> {
+    let compare = source.compare(since).map_err(|e| match e {
+        CompareError::Read(_) => {
+            tracing::warn!("beaver-stats cannot read the session logs");
+            ERROR.to_owned()
+        }
+        other => format!("the arguments are not correct: {other}"),
+    })?;
+    serde_json::to_value(compare).map_err(|_| ERROR.to_owned())
+}
+
+/// Reads the meter and the delegation records. With `compare_since`, the output also holds the
+/// compare block. An error is a fixed text with no path.
+pub(super) fn stats(
+    source: &Source,
+    records: &Path,
+    days: u32,
+    compare_since: Option<&str>,
+) -> Result<String, String> {
     // The text of an error can hold a path, so the program log gets only the part.
     let fail = |part: &str| {
         tracing::warn!(part, "beaver-stats cannot read");
         ERROR.to_owned()
     };
+    let compare = compare_since
+        .map(|since| compare_block(source, since))
+        .transpose()?;
     let summary = source
         .report(days, None)
         .map_err(|_| fail("session logs"))?;
     let summary = serde_json::to_value(summary).map_err(|_| fail("summary"))?;
     let delegation = delegate::summary(records).map_err(|_| fail("delegation records"))?;
-    Ok(compose(&summary, days, &delegation))
+    Ok(compose(&summary, days, &delegation, compare))
 }

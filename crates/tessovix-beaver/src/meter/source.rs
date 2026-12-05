@@ -6,9 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::ValueEnum as _;
 
+use super::compare;
 use super::files::scan_with;
 use super::{
-    Breakdown, Filter, LogFormat, Summary, breakdown, history, hours, scan, startup, summarize,
+    Breakdown, Compare, CompareError, Filter, LogFormat, Summary, breakdown, history, hours, scan,
+    startup, summarize,
 };
 use crate::price::Prices;
 
@@ -87,6 +89,19 @@ impl Source {
             history::add_to(&mut summary, file, agent, &scanned, since_ms);
         }
         Ok(summary)
+    }
+
+    /// Reads all logs and compares the sessions before and after the date `since`
+    /// (`YYYY-MM-DD`, 00:00 UTC). It does not use the saved hours.
+    ///
+    /// Fails if the date is not valid, or if no directory can be read.
+    pub fn compare(&self, since: &str) -> Result<Compare, CompareError> {
+        let records = scan(&self.dirs, Filter::default(), self.format)
+            .map_err(|e| CompareError::Read(e.kind()))?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        compare::run(&records, &self.prices, since, now)
     }
 
     /// Reads the logs and computes the cost breakdown of the last `days` days. It does not use
