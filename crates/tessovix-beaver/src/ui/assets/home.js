@@ -184,6 +184,51 @@ function showKpi(summary, moneyReport, providers) {
   );
 }
 
+// The question about the usage report. The card shows only while the user must answer. Only
+// textContent sets the text: the report is data, not markup.
+const CONSENT_NOTE = "Nothing is sent unless you answer Yes. You can change it in Settings.";
+
+async function loadConsent() {
+  const card = byId("home-consent");
+  card.hidden = true;
+  if (!token) return;
+  try {
+    const report = await api("/api/telemetry");
+    byId("home-consent-text").textContent = report.summary;
+    byId("home-consent-note").textContent = CONSENT_NOTE;
+    byId("home-consent-payload").hidden = true;
+    card.hidden = !report.question_due;
+  } catch (error) {
+    // A failed read keeps the card hidden: Beaver does not ask without the text.
+    card.hidden = true;
+  }
+}
+
+async function answerConsent(answer) {
+  const buttons = ["home-consent-yes", "home-consent-no"].map(byId);
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    await api("/api/telemetry", { answer });
+    byId("home-consent").hidden = true;
+  } catch (error) {
+    byId("home-consent-note").textContent = `Not saved: ${error.message}`;
+  }
+  buttons.forEach((button) => (button.disabled = false));
+}
+
+byId("home-consent-yes").addEventListener("click", () => answerConsent("yes"));
+byId("home-consent-no").addEventListener("click", () => answerConsent("no"));
+byId("home-consent-show").addEventListener("click", async () => {
+  const out = byId("home-consent-payload");
+  try {
+    out.textContent = JSON.stringify((await api("/api/telemetry")).payload, null, 2);
+    out.hidden = false;
+  } catch (error) {
+    byId("home-consent-note").textContent = `Cannot show the report: ${error.message}`;
+    out.hidden = true;
+  }
+});
+
 // A new key must not stay in the hidden Home DOM when the user opens another view.
 function forgetHomeKey() {
   homeKeyShown = null;
@@ -197,6 +242,7 @@ async function loadHome() {
   const number = ++homeNewest;
   homeStatus("");
   homeKeyShown = null;
+  loadConsent();
   const days = `days=${HOME_DAYS}`;
   const [providers, agents, summary, moneyResult] = await Promise.allSettled([
     token ? api("/api/providers") : Promise.reject(new Error(NO_TOKEN)),

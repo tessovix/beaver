@@ -1,6 +1,6 @@
-//! The commands `beaver telemetry ...` and the notice of the first start.
+//! The commands `beaver telemetry ...` and the question of the first start.
 
-use std::io;
+use std::io::{self, BufRead, IsTerminal};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use super::{load_settings, page_source, settings_file};
 use crate::paths::data_dir;
 use crate::settings::Settings;
-use crate::telemetry::{self, Inputs, notice_if_due, reason};
+use crate::telemetry::{self, Answer, Inputs, ask_if_due, reason};
 
 #[cfg(test)]
 mod tests;
@@ -35,52 +35,63 @@ pub fn show() -> Result<String> {
     Ok(format!("{json}\n{}", telemetry::send_note()))
 }
 
-/// `telemetry status`: on or off, and why.
+/// `telemetry status`: on, off, or not asked yet, and why.
 pub fn status() -> Result<String> {
     let settings = load_settings(&settings_file()?)?;
-    let why = reason(&settings, &env);
-    let state = if why.is_enabled() { "on" } else { "off" };
-    Ok(format!("The usage report is {state}: {}.", why.describe()))
+    Ok(describe(&settings))
 }
 
-/// `telemetry on` and `telemetry off`: writes the setting.
-pub fn set(on: bool) -> Result<String> {
-    let path = settings_file()?;
-    let mut settings = load_settings(&path)?;
-    settings.telemetry.enabled = on;
-    settings.save(&path).context("cannot save the settings")?;
-    Ok(status_after_set(&settings, on))
-}
-
-fn status_after_set(settings: &Settings, on: bool) -> String {
-    let word = if on { "on" } else { "off" };
+fn describe(settings: &Settings) -> String {
     let why = reason(settings, &env);
-    if on && !why.is_enabled() {
+    if why.is_unanswered() {
         return format!(
-            "The setting is on, but the report stays off: {}.",
+            "The usage report: not asked yet ({}). Nothing is sent.",
             why.describe()
         );
     }
-    format!("The setting is {word}.")
+    let state = if why.is_enabled() { "on" } else { "off" };
+    format!("The usage report is {state}: {}.", why.describe())
 }
 
-/// Prints the notice of the first start to standard error, once. A settings file that Beaver
-/// cannot use gives no notice: the start fails or reports that problem.
-pub fn announce(path: &Path) {
-    announce_to(path, &env, &mut io::stderr());
+/// `telemetry on` and `telemetry off`: writes the answer.
+pub fn set(on: bool) -> Result<String> {
+    let path = settings_file()?;
+    let mut settings = load_settings(&path)?;
+    settings
+        .telemetry
+        .answer_now(if on { Answer::Yes } else { Answer::No });
+    settings.save(&path).context("cannot save the settings")?;
+    Ok(describe(&settings))
 }
 
-fn announce_to(path: &Path, env: &dyn Fn(&str) -> Option<String>, out: &mut dyn io::Write) {
+/// Asks the question of the first start on the terminal. With no terminal it does nothing. A
+/// settings file that Beaver cannot use gives no question: the start fails or reports that
+/// problem.
+pub fn ask_first_start(path: &Path) {
+    // A variable that keeps the report off is an answer already: Beaver does not ask.
+    if telemetry::env_keeps_off(&|name| std::env::var(name).ok()) {
+        return;
+    }
+    let is_terminal = io::stdin().is_terminal() && io::stderr().is_terminal();
+    ask_to(
+        path,
+        is_terminal,
+        &mut io::stdin().lock(),
+        &mut io::stderr(),
+    );
+}
+
+fn ask_to(path: &Path, is_terminal: bool, input: &mut dyn BufRead, out: &mut dyn io::Write) {
     let Ok(mut settings) = Settings::load(path) else {
         return;
     };
-    match notice_if_due(&mut settings, env, out) {
+    match ask_if_due(&mut settings, is_terminal, input, out) {
         Ok(true) => {
             if let Err(e) = settings.save(path) {
-                tracing::warn!(error = %e, "cannot save that the notice was shown");
+                tracing::warn!(error = %e, "cannot save the answer about the usage report");
             }
         }
         Ok(false) => {}
-        Err(e) => tracing::warn!(error = %e, "cannot print the usage report notice"),
+        Err(e) => tracing::warn!(error = %e, "cannot ask about the usage report"),
     }
 }

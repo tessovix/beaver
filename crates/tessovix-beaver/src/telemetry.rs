@@ -1,12 +1,12 @@
-//! The local part of the usage report: the payload, the switch, and the first-start notice.
+//! The local part of the usage report: the payload, the switch, and the question.
 //!
 //! This module never opens a network connection. It has no sender, no timer, and no HTTP client.
 //! The payload holds counts, ranges, and fixed names only. It holds no id, no path, no project,
 //! no text of a prompt or of a reply, and no name that the user chose.
 
+mod ask;
 mod bucket;
 mod collect;
-mod notice;
 mod payload;
 mod switch;
 mod view;
@@ -15,10 +15,12 @@ mod week;
 #[cfg(test)]
 mod tests;
 
+pub use ask::ask_if_due;
 pub use collect::{Inputs, collect};
-pub use notice::notice_if_due;
 pub use payload::Payload;
-pub use switch::{Reason, TelemetrySettings, effective_enabled, reason};
+pub use switch::{
+    Answer, QUESTION_VERSION, Reason, TelemetrySettings, effective_enabled, env_keeps_off, reason,
+};
 
 /// The server that receives the report. No server is chosen yet (owner decision pending). With
 /// `None`, nothing is sent.

@@ -29,7 +29,7 @@ use crate::settings::Settings;
 mod tests;
 
 const TOKEN_HEADER: &str = "x-beaver-token";
-const MAX_BODY_BYTES: usize = 16 * 1024;
+pub(super) const MAX_BODY_BYTES: usize = 16 * 1024;
 
 /// Reads one environment variable for the page.
 pub type EnvReader = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;

@@ -23,7 +23,7 @@ cargo build --release -p tessovix-beaver
 | `beaver update [--check]` | Install the newest release, or only check for it. Beaver also does this by itself, at most one time each day |
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
-| `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, or change the setting |
+| `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, off, or not asked yet, or save your answer |
 
 This version sends no usage data to Tessovix or to another party: the [usage report](#usage-report)
 is prepared on your machine and has no server to go to. The proxy sends your request to the
@@ -731,7 +731,7 @@ The settings file is `settings.json` in `%APPDATA%\beaver` on Windows. On Linux 
 | `port` | Proxy port from 1024 to 65535 (necessary in the file) |
 | `ui_port` | Web page port from 1024 to 65535, not equal to `port` (default 4001) |
 | `local` | `null`, or the address and the model name of your engine |
-| `telemetry` | `enabled` (default `true`) and `notice_shown` (default `false`): the [usage report](#usage-report) |
+| `telemetry` | `answer` (`unset` by default, `yes`, or `no`) and `question_version`: the [usage report](#usage-report) |
 
 - Beaver does not accept a file with an unknown key or a wrong value. The page can replace it.
 - A change of `local` applies to a running proxy in some seconds. If the file goes away or is not
@@ -741,18 +741,22 @@ The settings file is `settings.json` in `%APPDATA%\beaver` on Windows. On Linux 
 
 ## Usage report
 
-Beaver can prepare an anonymous usage report. It is on by default. **No server is set in this
-version, so Beaver sends nothing.** Beaver prints a notice on the first start of `beaver`,
-`beaver serve`, or `beaver ui`.
+Beaver can prepare an anonymous usage report. **Beaver sends nothing unless you answer yes.** No
+server is set in this version, so Beaver sends nothing now.
 
+- Beaver asks you at three places. The installer asks after the install. Beaver asks at the first
+  start of `beaver`, `beaver serve`, or `beaver ui` in a terminal. The Home page shows a card
+  with Yes and No. With no terminal and no page open, Beaver does not ask and sends nothing.
+- Enter at a question means no. If the data in the report changes, Beaver asks again.
 - The report has one block for each week. It holds the version, the system, counts, and ranges
   of requests and tokens (for example `1M-2M`), and the numbers of calls and failures of the
   built-in tools of Claude Code. It also holds the number of MCP servers and plugins.
 - The report has no cost, no prompt, no reply, no path, no project, no id, and no name that you
   chose. A model that is not in the price table, and a tool that is not built in, show as `other`.
 - `beaver telemetry show` prints the next report in full. The Settings page shows it too.
-- `beaver telemetry off` turns it off. `BEAVER_TELEMETRY=0`, `DO_NOT_TRACK=1`, and `CI` (any
-  value) also keep it off. `beaver telemetry status` says which one applies.
+- `beaver telemetry on` saves yes. `beaver telemetry off` saves no.
+- `BEAVER_TELEMETRY=0`, `DO_NOT_TRACK=1`, and `CI` (any value) keep it off, also after yes.
+  `beaver telemetry status` says on, off, or not asked yet, and which reason applies.
 
 ## Local model
 

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::telemetry::{Answer, QUESTION_VERSION, TelemetrySettings};
 
 struct TempDir(PathBuf);
 
@@ -212,30 +213,62 @@ fn the_automatic_update_is_on_unless_the_file_says_off() {
 }
 
 #[test]
-fn the_telemetry_part_is_on_by_default_and_rejects_unknown_keys() {
+fn the_telemetry_part_is_unset_by_default_and_rejects_unknown_keys() {
     let dir = TempDir::new();
-    assert!(Settings::default().telemetry.enabled);
-    assert!(!Settings::default().telemetry.notice_shown);
+    assert_eq!(Settings::default().telemetry.answer, Answer::Unset);
+    assert_eq!(Settings::default().telemetry.question_version, 0);
     dir.write(r#"{"port": 5000}"#);
-    assert!(Settings::load(&dir.file()).unwrap().telemetry.enabled);
-    dir.write(r#"{"port": 5000, "telemetry": {"enabled": false}}"#);
+    assert_eq!(
+        Settings::load(&dir.file()).unwrap().telemetry,
+        TelemetrySettings::default()
+    );
+    dir.write(r#"{"port": 5000, "telemetry": {"answer": "yes", "question_version": 1}}"#);
     let loaded = Settings::load(&dir.file()).unwrap();
-    assert!(!loaded.telemetry.enabled && !loaded.telemetry.notice_shown);
-    dir.write(r#"{"port": 5000, "telemetry": {"install_id": "x"}}"#);
-    assert!(matches!(
-        Settings::read(&dir.file()),
-        Err(SettingsError::Parse { .. })
-    ));
-    dir.write(r#"{"port": 5000, "telemetry": {"enabled": "yes"}}"#);
-    assert!(Settings::read(&dir.file()).is_err());
+    assert_eq!(loaded.telemetry.answer, Answer::Yes);
+    assert_eq!(loaded.telemetry.question_version, 1);
+    for bad in [
+        r#"{"install_id": "x"}"#,
+        r#"{"answer": "maybe"}"#,
+        r#"{"answer": true}"#,
+        r#"{"enabled": "yes"}"#,
+        r#"{"question_version": -1}"#,
+    ] {
+        dir.write(&format!(r#"{{"port": 5000, "telemetry": {bad}}}"#));
+        assert!(
+            matches!(
+                Settings::read(&dir.file()),
+                Err(SettingsError::Parse { .. })
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_file_of_the_first_version_maps_enabled_to_the_new_answer() {
+    let dir = TempDir::new();
+    // A true was a default, not an answer: Beaver asks.
+    dir.write(r#"{"port": 5000, "telemetry": {"enabled": true, "notice_shown": true}}"#);
+    let loaded = Settings::load(&dir.file()).unwrap();
+    assert_eq!(loaded.telemetry.answer, Answer::Unset);
+    assert!(loaded.telemetry.needs_question());
+    // A false was a choice: it stays, and Beaver does not ask.
+    dir.write(r#"{"port": 5000, "telemetry": {"enabled": false, "notice_shown": false}}"#);
+    let loaded = Settings::load(&dir.file()).unwrap();
+    assert_eq!(loaded.telemetry.answer, Answer::No);
+    assert_eq!(loaded.telemetry.question_version, QUESTION_VERSION);
+    assert!(!loaded.telemetry.needs_question());
+    // A save writes the new format.
+    loaded.save(&dir.file()).unwrap();
+    let text = std::fs::read_to_string(dir.file()).unwrap();
+    assert!(text.contains(r#""answer": "no""#) && !text.contains("enabled"));
 }
 
 #[test]
 fn the_telemetry_part_survives_a_save() {
     let dir = TempDir::new();
     let mut settings = Settings::default();
-    settings.telemetry.enabled = false;
-    settings.telemetry.notice_shown = true;
+    settings.telemetry.answer_now(Answer::Yes);
     settings.save(&dir.file()).unwrap();
     assert_eq!(Settings::load(&dir.file()).unwrap(), settings);
 }

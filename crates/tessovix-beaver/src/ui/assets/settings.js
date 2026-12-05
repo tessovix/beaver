@@ -51,7 +51,6 @@ function showSettings(view) {
   fillForm(view.settings);
   byId("settings-path").textContent = `File: ${view.path}`;
   showAutostart(view.autostart, view.container);
-  byId("telemetry-on").checked = view.settings.telemetry?.enabled === true;
   const { proxy, ui } = view;
   showOverride("port-note", proxy.override, new URL(proxy.url).port);
   showOverride("ui-port-note", ui.override, ui.port);
@@ -132,24 +131,36 @@ byId("autostart").addEventListener("change", async (event) => {
   }
 });
 
-byId("telemetry-on").addEventListener("change", async (event) => {
-  const box = event.target;
-  const enabled = box.checked;
-  if (!saved) {
-    box.checked = !enabled;
-    return;
-  }
-  box.disabled = true;
+// The state of the usage report: not asked yet, on, or off.
+async function showTelemetryAnswer() {
+  const line = byId("telemetry-answer");
   try {
-    const telemetry = { ...saved.telemetry, enabled };
-    showSettings(await api("/api/settings", { ...saved, telemetry }));
-    settingsStatus(enabled ? "The usage report is on." : "The usage report is off.");
+    const report = await api("/api/telemetry");
+    const state = report.question_due ? "Not asked yet" : report.enabled ? "On" : "Off";
+    line.textContent = `${state}: ${report.reason}.`;
+  } catch (error) {
+    line.textContent = `Cannot show the state: ${error.message}`;
+  }
+}
+
+async function answerTelemetry(answer) {
+  const buttons = ["telemetry-yes", "telemetry-no"].map(byId);
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    await api("/api/telemetry", { answer });
+    // The form keeps the telemetry part of the settings: read it again so that a save
+    // does not write the old answer.
+    await loadSettings();
+    await showTelemetryAnswer();
+    settingsStatus(answer === "yes" ? "You answered yes." : "You answered no.");
   } catch (error) {
     settingsStatus(`Not changed: ${error.message}`);
-    box.checked = !enabled;
   }
-  box.disabled = false;
-});
+  buttons.forEach((button) => (button.disabled = false));
+}
+
+byId("telemetry-yes").addEventListener("click", () => answerTelemetry("yes"));
+byId("telemetry-no").addEventListener("click", () => answerTelemetry("no"));
 
 // Shows the next report. Only textContent sets the text: the report is data, not markup.
 byId("telemetry-show").addEventListener("click", async () => {
@@ -170,4 +181,5 @@ views.settings = () => {
   settingsStatus("");
   byId("telemetry-payload").hidden = true;
   loadSettings();
+  if (token) showTelemetryAnswer();
 };

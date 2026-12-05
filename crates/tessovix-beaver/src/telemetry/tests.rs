@@ -242,68 +242,96 @@ fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String
     }
 }
 
+fn answered(answer: Answer, version: u32) -> Settings {
+    let mut settings = Settings::default();
+    settings.telemetry.answer = answer;
+    settings.telemetry.question_version = version;
+    settings
+}
+
 /// Settings, variables, the result of the switch, and the reason.
-type Case<'a> = (&'a Settings, &'a [(&'a str, &'a str)], bool, Reason);
+type Case<'a> = (Settings, &'a [(&'a str, &'a str)], bool, Reason);
 
 #[test]
-fn the_switch_follows_the_variables_and_the_setting() {
-    let mut off = Settings::default();
-    off.telemetry.enabled = false;
-    let on = Settings::default();
-    let cases: [Case; 9] = [
-        (&on, &[], true, Reason::SettingOn),
+fn the_switch_follows_the_answer_the_version_and_the_variables() {
+    let yes = answered(Answer::Yes, QUESTION_VERSION);
+    let old = QUESTION_VERSION - 1;
+    let cases: [Case; 14] = [
+        (yes.clone(), &[], true, Reason::SettingOn),
         (
-            &on,
+            yes.clone(),
             &[("BEAVER_TELEMETRY", "0")],
             false,
             Reason::BeaverVariable,
         ),
-        (&on, &[("BEAVER_TELEMETRY", "1")], true, Reason::SettingOn),
-        (&on, &[("DO_NOT_TRACK", "1")], false, Reason::DoNotTrack),
-        (&on, &[("DO_NOT_TRACK", "0")], true, Reason::SettingOn),
-        (&on, &[("DO_NOT_TRACK", "")], true, Reason::SettingOn),
-        (&on, &[("CI", "true")], false, Reason::Ci),
-        (&on, &[("CI", "")], true, Reason::SettingOn),
-        (&off, &[], false, Reason::SettingOff),
+        (
+            yes.clone(),
+            &[("BEAVER_TELEMETRY", "1")],
+            true,
+            Reason::SettingOn,
+        ),
+        (
+            yes.clone(),
+            &[("DO_NOT_TRACK", "1")],
+            false,
+            Reason::DoNotTrack,
+        ),
+        (
+            yes.clone(),
+            &[("DO_NOT_TRACK", "0")],
+            true,
+            Reason::SettingOn,
+        ),
+        (
+            yes.clone(),
+            &[("DO_NOT_TRACK", "")],
+            true,
+            Reason::SettingOn,
+        ),
+        (yes.clone(), &[("CI", "true")], false, Reason::Ci),
+        (yes.clone(), &[("CI", "")], true, Reason::SettingOn),
+        (
+            answered(Answer::No, QUESTION_VERSION),
+            &[],
+            false,
+            Reason::SettingOff,
+        ),
+        (Settings::default(), &[], false, Reason::NotAsked),
+        (answered(Answer::Unset, 0), &[], false, Reason::NotAsked),
+        (answered(Answer::Yes, old), &[], false, Reason::OldQuestion),
+        (answered(Answer::No, old), &[], false, Reason::OldQuestion),
+        (
+            answered(Answer::Yes, QUESTION_VERSION + 1),
+            &[],
+            false,
+            Reason::OldQuestion,
+        ),
     ];
     for (settings, pairs, want, why) in cases {
         let env = env_of(pairs);
-        assert_eq!(effective_enabled(settings, &env), want, "{pairs:?}");
-        assert_eq!(reason(settings, &env), why, "{pairs:?}");
+        assert_eq!(effective_enabled(&settings, &env), want, "{pairs:?}");
+        assert_eq!(reason(&settings, &env), why, "{pairs:?}");
     }
 }
 
 #[test]
-fn the_notice_is_printed_once() {
-    let mut settings = Settings::default();
-    let env = env_of(&[]);
-    let mut out = Vec::new();
-    assert!(notice_if_due(&mut settings, &env, &mut out).unwrap());
-    assert!(settings.telemetry.notice_shown);
-    let text = String::from_utf8(out).unwrap();
-    for part in [
-        "beaver telemetry show",
-        "beaver telemetry off",
-        "BEAVER_TELEMETRY=0",
-    ] {
-        assert!(text.contains(part), "{part}");
-    }
-    let mut again = Vec::new();
-    assert!(!notice_if_due(&mut settings, &env, &mut again).unwrap());
-    assert!(again.is_empty());
-}
-
-#[test]
-fn no_notice_when_the_report_is_off() {
-    let env_off = env_of(&[("CI", "1")]);
-    let mut settings = Settings::default();
-    let mut out = Vec::new();
-    assert!(!notice_if_due(&mut settings, &env_off, &mut out).unwrap());
-    assert!(out.is_empty());
-    assert!(!settings.telemetry.notice_shown);
-    settings.telemetry.enabled = false;
-    assert!(!notice_if_due(&mut settings, &env_of(&[]), &mut out).unwrap());
-    assert!(out.is_empty());
+fn the_question_is_due_for_unset_and_for_an_old_version() {
+    assert!(Settings::default().telemetry.needs_question());
+    assert!(
+        answered(Answer::No, QUESTION_VERSION - 1)
+            .telemetry
+            .needs_question()
+    );
+    assert!(
+        !answered(Answer::No, QUESTION_VERSION)
+            .telemetry
+            .needs_question()
+    );
+    assert!(
+        !answered(Answer::Yes, QUESTION_VERSION)
+            .telemetry
+            .needs_question()
+    );
 }
 
 #[test]
@@ -411,7 +439,10 @@ fn the_module_uses_no_network_client() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = vec![dir.join("telemetry.rs")];
     for entry in std::fs::read_dir(dir.join("telemetry")).unwrap() {
-        files.push(entry.unwrap().path());
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            files.push(path);
+        }
     }
     // The names are built from parts, so that this file does not match itself.
     let banned = [

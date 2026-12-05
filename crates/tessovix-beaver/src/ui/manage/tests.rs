@@ -10,7 +10,7 @@ const GET_PATHS: [&str; 4] = [
     "/api/providers",
     "/api/catalog",
 ];
-const POST_PATHS: [&str; 8] = [
+const POST_PATHS: [&str; 9] = [
     "/api/agents/preview",
     "/api/agents/apply",
     "/api/settings",
@@ -19,6 +19,7 @@ const POST_PATHS: [&str; 8] = [
     "/api/providers/beaver-key",
     "/api/providers/models",
     "/api/catalog/refresh",
+    "/api/telemetry",
 ];
 
 /// A body that changes something, if the server accepts the request.
@@ -36,6 +37,7 @@ fn body(rig: &Rig, path: &str) -> Value {
         "/api/providers/beaver-key" => json!({}),
         "/api/providers/models" => json!({"provider": "p"}),
         "/api/catalog/refresh" => json!({}),
+        "/api/telemetry" => json!({"answer": "yes"}),
         _ => json!({"on": true}),
     }
 }

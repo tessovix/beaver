@@ -143,7 +143,7 @@ pub async fn serve(
             None => load_settings(&settings_file()?)?.port,
         }),
     };
-    telemetry::announce(&settings_file()?);
+    telemetry::ask_first_start(&settings_file()?);
     keep::spawn_history_save();
     update::spawn_auto(auto_update_setting(), &place);
     serve::run(&listen, profile, local, place.is_container()).await
@@ -196,7 +196,7 @@ pub async fn page(listen: Option<String>, browser: bool) -> Result<()> {
     // A container has no browser.
     let browser = browser && !place.is_container();
     update::spawn_auto(auto_from(Settings::read(&path)), &place);
-    telemetry::announce(&path);
+    telemetry::ask_first_start(&path);
     let machine = Machine::system(path, place);
     ui::serve(listener, browser, page_source(), machine, run).await
 }
@@ -252,7 +252,7 @@ pub async fn start(port: Option<u16>, ui_port: Option<u16>, browser: bool) -> Re
     // A container has no browser.
     let browser = browser && !container;
     update::spawn_auto(settings.update.auto, &place);
-    telemetry::announce(&path);
+    telemetry::ask_first_start(&path);
     let machine = Machine::system(path, place);
     let page = ui::serve(page, browser, page_source(), machine, run);
     let Some((listener, router)) = proxy else {

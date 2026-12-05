@@ -3,47 +3,62 @@
 use super::*;
 use crate::settings::settings_path;
 
-fn no_env(_: &str) -> Option<String> {
-    None
-}
-
 fn temp_file() -> (std::path::PathBuf, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("beaver-notice-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("beaver-ask-{}", uuid::Uuid::new_v4()));
     (settings_path(&dir), dir)
 }
 
 #[test]
-fn the_notice_is_saved_and_shown_once() {
+fn the_answer_is_saved_and_asked_once() {
     let (file, dir) = temp_file();
-    let mut first = Vec::new();
-    announce_to(&file, &no_env, &mut first);
+    let mut out = Vec::new();
+    ask_to(&file, true, &mut "yes\n".as_bytes(), &mut out);
     assert!(
-        String::from_utf8(first)
+        String::from_utf8(out)
             .unwrap()
-            .contains("beaver telemetry off")
+            .contains("beaver telemetry show")
     );
-    assert!(Settings::load(&file).unwrap().telemetry.notice_shown);
+    assert_eq!(Settings::load(&file).unwrap().telemetry.answer, Answer::Yes);
     let mut second = Vec::new();
-    announce_to(&file, &no_env, &mut second);
+    ask_to(&file, true, &mut "n\n".as_bytes(), &mut second);
     assert!(second.is_empty());
+    assert_eq!(Settings::load(&file).unwrap().telemetry.answer, Answer::Yes);
     std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]
-fn a_file_that_is_not_valid_gives_no_notice_and_stays() {
+fn no_terminal_writes_no_file() {
+    let (file, dir) = temp_file();
+    let mut out = Vec::new();
+    ask_to(&file, false, &mut "y\n".as_bytes(), &mut out);
+    assert!(out.is_empty());
+    assert!(!file.exists());
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_file_that_is_not_valid_gives_no_question_and_stays() {
     let (file, dir) = temp_file();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(&file, r#"{"port": 1}"#).unwrap();
     let mut out = Vec::new();
-    announce_to(&file, &no_env, &mut out);
+    ask_to(&file, true, &mut "y\n".as_bytes(), &mut out);
     assert!(out.is_empty());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"port": 1}"#);
     std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]
-fn the_text_after_a_change_names_the_state() {
+fn the_status_names_the_three_states() {
     let mut settings = Settings::default();
-    settings.telemetry.enabled = false;
-    assert_eq!(status_after_set(&settings, false), "The setting is off.");
+    assert!(
+        describe(&settings).starts_with("The usage report: not asked yet (you did not answer yet)")
+    );
+    settings.telemetry.answer_now(Answer::No);
+    assert_eq!(
+        describe(&settings),
+        "The usage report is off: your answer is no."
+    );
+    settings.telemetry.question_version = 0;
+    assert!(describe(&settings).contains("not asked yet (the question changed"));
 }

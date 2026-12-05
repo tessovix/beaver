@@ -38,6 +38,17 @@
       <h2>Home</h2>
       <p class="hint">This page runs on this machine. The report stays on this machine.</p>
       <p id="home-status" class="message" role="status"></p>
+      <section id="home-consent" class="card" aria-labelledby="home-consent-title" hidden>
+        <h3 id="home-consent-title">Help improve Beaver?</h3>
+        <p id="home-consent-text" class="hint"></p>
+        <p id="home-consent-note" class="hint"></p>
+        <pre id="home-consent-payload" hidden></pre>
+        <div class="actions">
+          <button type="button" id="home-consent-show">Show the next report</button>
+          <button type="button" id="home-consent-yes">Yes</button>
+          <button type="button" id="home-consent-no">No</button>
+        </div>
+      </section>
       <section id="home-steps-section" hidden>
         <h3>Give tasks to a free or cheap model (Claude subscription, recommended)</h3>
         <ol id="home-steps" class="steps"></ol>
@@ -385,11 +396,14 @@
         <p id="autostart-note" class="hint"></p>
 
         <h3>Usage report</h3>
-        <label class="toggle"><input type="checkbox" id="telemetry-on">
-          <span>Share anonymous usage numbers</span></label>
         <p class="hint">Beaver can share anonymous usage numbers: counts and ranges of requests,
           tokens, and built-in tools, with no prompt, no path, no id, and no name that you
           chose.</p>
+        <p id="telemetry-answer" role="status"></p>
+        <div class="actions">
+          <button type="button" id="telemetry-yes">Yes, share</button>
+          <button type="button" id="telemetry-no">No, do not share</button>
+        </div>
         <p id="telemetry-state" class="hint"></p>
         <div class="actions"><button type="button" id="telemetry-show">Show the next report</button></div>
         <pre id="telemetry-payload" hidden></pre>
