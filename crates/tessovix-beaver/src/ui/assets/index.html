@@ -248,26 +248,49 @@
 
         <section id="add-area" class="card" aria-labelledby="add-title" hidden>
           <h3 id="add-title">Add a provider</h3>
-          <form id="add-provider" class="settings">
-            <label>Preset
-              <select name="preset"></select>
+          <form id="add-provider" class="settings wide">
+            <fieldset id="add-choice" class="choices">
+              <legend>Provider</legend>
+              <div id="add-choices" class="choice-row"></div>
+            </fieldset>
+            <p class="hint"><a id="add-link" hidden target="_blank"
+              rel="noopener noreferrer">Get a key</a></p>
+            <label>API key
+              <span class="inline">
+                <input type="password" name="key" maxlength="520" required autocomplete="off"
+                  spellcheck="false">
+                <button type="button" id="add-show" aria-pressed="false">Show</button>
+              </span>
             </label>
-            <label>Name
-              <input type="text" name="name" maxlength="64" required autocomplete="off">
+            <label>Label (optional)
+              <input type="text" name="label" maxlength="64" value="main" autocomplete="off">
             </label>
-            <label>Base address
-              <input type="text" name="base_url" maxlength="2048" required autocomplete="off"
-                spellcheck="false" aria-describedby="base-note">
-            </label>
-            <p id="base-note" class="hint">Beaver removes a final /v1.</p>
-            <label>The Messages API sends the key in
-              <select name="messages_auth">
-                <option value="x-api-key">x-api-key header</option>
-                <option value="bearer">Authorization: Bearer header</option>
-              </select>
-            </label>
-            <div class="actions"><button type="submit" class="primary">Add provider</button></div>
+            <details id="add-advanced">
+              <summary>Advanced</summary>
+              <label>Name
+                <input type="text" name="name" maxlength="64" autocomplete="off">
+              </label>
+              <label>Base address
+                <input type="text" name="base_url" maxlength="2048" autocomplete="off"
+                  spellcheck="false" aria-describedby="base-note">
+              </label>
+              <p id="base-note" class="hint">Beaver removes a final /v1.</p>
+              <label>The Messages API sends the key in
+                <select name="messages_auth">
+                  <option value="x-api-key">x-api-key header</option>
+                  <option value="bearer">Authorization: Bearer header</option>
+                </select>
+              </label>
+            </details>
+            <div class="actions">
+              <button type="submit" id="add-submit" class="primary">Add and check</button>
+            </div>
           </form>
+          <p id="add-status" class="message" role="status"></p>
+          <div id="add-done" class="actions" hidden>
+            <button type="button" id="add-beaver-key" class="primary">Make a Beaver key</button>
+            <button type="button" id="add-another">Add another provider</button>
+          </div>
 
           <details>
             <summary>Suggested free providers</summary>
@@ -366,6 +389,7 @@
   <script src="/money.js" defer></script>
   <script src="/breakdown.js" defer></script>
   <script src="/providers-grid.js" defer></script>
+  <script src="/add-provider.js" defer></script>
   <script src="/home.js" defer></script>
   <script src="/shell.js" defer></script>
 </body>

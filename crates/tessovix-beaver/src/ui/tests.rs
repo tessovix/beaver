@@ -11,9 +11,9 @@ use super::guard::is_local_host;
 use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
-    AGENTS_JS, APP_CSS, APP_JS, BREAKDOWN_JS, CATALOG_JS, HEATMAP_JS, HOME_JS, INDEX_HTML,
-    MONEY_JS, Machine, PROVIDERS_GRID_JS, PROVIDERS_JS, RunInfo, SETTINGS_JS, SHELL_CSS, SHELL_JS,
-    parse_listen, router, shown_address,
+    ADD_PROVIDER_JS, AGENTS_JS, APP_CSS, APP_JS, BREAKDOWN_JS, CATALOG_JS, HEATMAP_JS, HOME_JS,
+    INDEX_HTML, MONEY_JS, Machine, PROVIDERS_GRID_JS, PROVIDERS_JS, RunInfo, SETTINGS_JS,
+    SHELL_CSS, SHELL_JS, parse_listen, router, shown_address,
 };
 use crate::container::Place;
 use crate::meter::Source;
@@ -182,6 +182,7 @@ async fn page_and_files_have_the_security_headers() {
         ("/shell.css", "text/css"),
         ("/shell.js", "text/javascript"),
         ("/home.js", "text/javascript"),
+        ("/add-provider.js", "text/javascript"),
         ("/providers-grid.js", "text/javascript"),
     ] {
         let response = server.get(path).await;
@@ -279,7 +280,12 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
     let link = r#"<a href="https://beaver.tessovix.com/terms/""#;
     assert_eq!(INDEX_HTML.matches(link).count(), 1);
     let index = INDEX_HTML.replace(link, "");
+    // The add panel has one fixed link to the page where a user makes a key.
+    let key_link = r#""https://openrouter.ai/keys""#;
+    assert_eq!(ADD_PROVIDER_JS.matches(key_link).count(), 1);
+    let add_provider = ADD_PROVIDER_JS.replace(key_link, "");
     let assets = [
+        add_provider.as_str(),
         index.as_str(),
         APP_CSS,
         SHELL_CSS,
@@ -341,4 +347,59 @@ fn the_token_note_is_in_settings_and_calm() {
     let note = "Note: Another user of this machine can see the page token.";
     assert!(INDEX_HTML.contains(&format!("<p class=\"hint\">{note}</p>")));
     assert!(!INDEX_HTML.contains("class=\"flag\">Another user"));
+}
+
+#[test]
+fn the_add_panel_has_the_one_step_form_and_keeps_the_key_private() {
+    for text in [
+        "id=\"add-choices\"",
+        "type=\"password\"",
+        "name=\"label\" maxlength=\"64\" value=\"main\"",
+        "id=\"add-advanced\"",
+        "Add and check",
+        "Make a Beaver key",
+        "Add another provider",
+        "id=\"add-link\"",
+        "rel=\"noopener noreferrer\"",
+    ] {
+        assert!(INDEX_HTML.contains(text), "{text}");
+    }
+    for text in [
+        "Saving the provider…",
+        "Saving the key…",
+        "Checking the key…",
+        "The provider refused the key.",
+        "/api/providers/models",
+        "remove_provider",
+        "SETTLE_MS = 2500",
+    ] {
+        assert!(ADD_PROVIDER_JS.contains(text), "{text}");
+    }
+    // The key is not logged, and it is not in a URL or a label.
+    for forbidden in [
+        "console.",
+        "location",
+        "setAttribute(\"aria-label\"",
+        "title =",
+    ] {
+        assert!(!ADD_PROVIDER_JS.contains(forbidden), "{forbidden}");
+    }
+    // The page never selects Responses by itself.
+    assert!(!ADD_PROVIDER_JS.contains("\"responses\""));
+    assert!(
+        ADD_PROVIDER_JS.contains("[\"chat\", \"Chat completions\"], [\"messages\", \"Messages\"]")
+    );
+}
+
+#[test]
+fn home_shows_the_proxy_requests_and_the_success_rate() {
+    for text in [
+        "through Beaver",
+        "no request yet",
+        "proxy.failed",
+        "agent logs:",
+    ] {
+        assert!(HOME_JS.contains(text), "{text}");
+    }
+    assert!(!HOME_JS.contains("Beaver logs no status code"));
 }

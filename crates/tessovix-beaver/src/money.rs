@@ -145,6 +145,7 @@ impl<'a> Tally<'a> {
         let is_local = row.route == LOCAL_ROUTE;
         if !is_local {
             add_used(&mut self.proxy, row.cost_usd, row.is_good());
+            self.proxy.failed += u64::from(!row.is_good());
             self.add_differences(&row);
         }
         if row.is_good() && row.cost_usd == Some(0.0) {
@@ -203,6 +204,7 @@ impl<'a> Tally<'a> {
             requests: 0,
             cost_usd,
             unpriced_requests,
+            failed: 0,
         });
         let (english, scripts) = self.scripts.rows();
         let free_note = match (&reference_model, self.reference) {

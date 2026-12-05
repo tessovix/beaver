@@ -11,6 +11,10 @@ const CHIPS = {
 
 // The id of the provider in the open panel.
 let openProvider = null;
+// The providers of the last view. The add panel reads them to find a new provider.
+let knownProviders = [];
+// The result of the last key check of each provider, by id.
+const keyChecks = new Map();
 
 // A key can serve a request if it is on, readable, and not in a pause.
 const isUsable = (key, now) =>
@@ -60,6 +64,22 @@ function enabledSwitch(provider) {
   return label;
 }
 
+// Asks the provider for the model list. This call checks the key against the provider.
+async function checkKey(view, provider) {
+  keyChecks.set(provider.id, { ok: true, text: "Checking the key…" });
+  showProviderList(view);
+  try {
+    const fresh = await api("/api/providers/models", { provider: provider.id });
+    const verdict = modelsVerdict(fresh.providers.find((known) => known.id === provider.id));
+    keyChecks.set(provider.id, verdict);
+    showProviders(fresh);
+    providersStatus(verdict.text);
+  } catch (error) {
+    keyChecks.set(provider.id, { ok: false, text: `The check failed: ${error.message}` });
+    showProviderList(view);
+  }
+}
+
 function providerRow(view, provider) {
   const row = element("div", undefined, "provider-row");
   const [className, label] = CHIPS[providerState(provider, Date.now())];
@@ -83,12 +103,18 @@ function providerRow(view, provider) {
   );
   const actions = element("div", undefined, "actions");
   if (provider.keys.length > 0) actions.append(enabledSwitch(provider));
+  if (provider.keys.length > 0) {
+    actions.append(button("Check key", `Check key of ${provider.name}`,
+      () => checkKey(view, provider)));
+  }
   actions.append(edit, remove);
   const routed = APIS.filter(([apiName]) => view.selected[apiName] === provider.id);
   row.append(info, element("span", label, className));
   if (routed.length > 0) {
     row.append(element("span", `Routing: ${routed.map(([, name]) => name).join(", ")}`, "chip ok"));
   }
+  const check = keyChecks.get(provider.id);
+  if (check) row.append(element("span", check.text, check.ok ? "chip ok" : "chip bad"));
   row.append(actions);
   return row;
 }
@@ -96,8 +122,13 @@ function providerRow(view, provider) {
 // Draws the rows and the open panel. `focusPanel` moves the focus to the panel.
 function showProviderList(view, focusPanel = false) {
   const isEmpty = view.providers.length === 0;
-  byId("providers-empty").hidden = !isEmpty;
+  // The empty card gives way to the open add panel: one "Add provider" control at a time.
+  byId("providers-empty").hidden = !isEmpty || !byId("add-area").hidden;
   byId("add-open").hidden = isEmpty;
+  knownProviders = view.providers;
+  for (const id of keyChecks.keys()) {
+    if (!view.providers.some((provider) => provider.id === id)) keyChecks.delete(id);
+  }
   byId("provider-grid").replaceChildren(
     ...view.providers.map((provider) => providerRow(view, provider)),
   );
@@ -111,11 +142,12 @@ function showProviderList(view, focusPanel = false) {
   }
 }
 
-// Both buttons show the add area. Only a press moves the focus to the Name field.
+// Both buttons show the add area. Only a press moves the focus to the key field.
 function showAddArea() {
   byId("add-area").hidden = false;
+  byId("providers-empty").hidden = true;
   byId("add-open").setAttribute("aria-expanded", "true");
-  byId("add-provider").elements.name.focus();
+  showAddForm();
 }
 
 byId("add-open").addEventListener("click", showAddArea);
