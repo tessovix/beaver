@@ -79,10 +79,16 @@ pub(super) struct Request {
 }
 
 /// The result of one tool call.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct ToolResult {
     pub(super) is_error: bool,
     pub(super) chars: u64,
+    /// The time of the line of the result. The collector sets it.
+    pub(super) ts_ms: u64,
+    /// The session of the line of the result. The collector sets it.
+    pub(super) session: String,
+    /// The line is from a subagent. The Claude Code parser sets it.
+    pub(super) subagent: bool,
 }
 
 /// A user prompt. A prompt with an id counts one time, also in a copy of its line.
@@ -191,7 +197,13 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
         }
         Body::User {
             prompt: prompt.then_some(Prompt(None)),
-            results: tool_results(content),
+            results: tool_results(content)
+                .into_iter()
+                .map(|(id, result)| {
+                    let subagent = sidechain;
+                    (id, ToolResult { subagent, ..result })
+                })
+                .collect(),
         }
     };
     Ok(Some(Entry {
@@ -304,6 +316,7 @@ pub(super) fn tool_results(content: Option<&Value>) -> Vec<(String, ToolResult)>
             let result = ToolResult {
                 is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
                 chars: text_chars(b.get("content")),
+                ..ToolResult::default()
             };
             Some((id.to_owned(), result))
         })

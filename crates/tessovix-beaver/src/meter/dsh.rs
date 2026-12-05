@@ -199,6 +199,7 @@ fn result(data: &Value) -> Option<Body> {
     let result = ToolResult {
         is_error: message.get("isError").and_then(Value::as_bool) == Some(true),
         chars: text_chars(message.get("content")),
+        ..ToolResult::default()
     };
     Some(Body::User {
         prompt: None,

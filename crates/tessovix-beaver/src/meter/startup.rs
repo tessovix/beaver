@@ -129,7 +129,7 @@ pub(super) fn of_records(
 /// The sort key of the startup request: time, prompt tokens, model, and all token counts. The
 /// last part makes the order total for each number of the output: two requests with the same key
 /// give the same numbers, so the record map order cannot change the result.
-fn order(request: &Request) -> (u64, u64, &str, [u64; 5]) {
+pub(super) fn order(request: &Request) -> (u64, u64, &str, [u64; 5]) {
     (
         request.ts_ms,
         request.tokens.prompt(),

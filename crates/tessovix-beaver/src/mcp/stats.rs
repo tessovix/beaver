@@ -22,7 +22,7 @@ const MAX_TOOLS: usize = 15;
 /// The longest name that the output shows.
 const MAX_NAME_CHARS: usize = 100;
 /// The meter keys that the output copies, in this order.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 11] = [
     "totals",
     "cache_hit_share",
     "token_types",
@@ -31,6 +31,8 @@ const KEYS: [&str; 9] = [
     "subagent_shadow",
     "startup",
     "unused_mcp",
+    "carry",
+    "idle_gaps",
     "note",
 ];
 const ERROR: &str = "Beaver cannot read its numbers";

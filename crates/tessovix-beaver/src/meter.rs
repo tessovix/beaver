@@ -4,6 +4,7 @@
 //! text, no file path from the logs, and no working directory. The meter does not use the network.
 
 mod breakdown;
+mod carry;
 mod codex;
 mod collect;
 mod command_code;
@@ -11,6 +12,7 @@ mod dsh;
 mod files;
 mod format;
 mod frames;
+mod gaps;
 mod heatmap;
 mod history;
 mod hours;

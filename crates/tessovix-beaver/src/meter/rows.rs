@@ -124,6 +124,13 @@ pub struct Summary {
     /// none. The logs cannot prove a cost for each server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) unused_mcp: Option<super::startup::UnusedMcp>,
+    /// What the tool results cost while they stay in the context. An estimate. `None` if no
+    /// result has a cost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) carry: Option<super::carry::Carry>,
+    /// The extra cost of a pause that lets the cache go cold. `None` if no cold restart exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) idle_gaps: Option<super::gaps::IdleGaps>,
     pub(super) note: &'static str,
 }
 

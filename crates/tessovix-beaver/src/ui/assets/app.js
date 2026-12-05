@@ -208,6 +208,37 @@ function startup(report) {
   byId("startup-note").textContent = s.note;
 }
 
+// The carry cost of tool results and the idle gaps. The block stays hidden with no data.
+function carry(report) {
+  const c = report.carry;
+  const g = report.idle_gaps;
+  byId("carry").hidden = !c && !g;
+  table(
+    "carry-table",
+    ["Tool", "Calls", "Result tokens (estimate)", "Carry cost", "Share", "Requests carried"],
+    (c ? c.rows : []).map((r) => [
+      r.name,
+      count(r.calls),
+      count(r.result_tokens),
+      money(r.carry_cost_usd),
+      percent(r.share),
+      r.mean_remaining_requests.toFixed(1),
+    ]),
+  );
+  byId("carry-note").textContent = c ? c.note : "";
+  table(
+    "gaps-table",
+    ["Gap", "Cold restarts", "Extra cost", "Share of the total cost"],
+    (g ? g.bands : []).map((b) => [
+      b.band,
+      count(b.restarts),
+      money(b.extra_usd),
+      percent(b.share_of_cost),
+    ]),
+  );
+  byId("gaps-note").textContent = g ? g.note : "";
+}
+
 function sessions(report) {
   table(
     "sessions",
@@ -285,7 +316,7 @@ function notes(report, project) {
 
 // `project` is the filter of the report.
 function render(report, project) {
-  for (const part of [tiles, tokenTypes, models, startup, sources, sessions, tools, heatmap, notes]) {
+  for (const part of [tiles, tokenTypes, models, startup, carry, sources, sessions, tools, heatmap, notes]) {
     part(report, project);
   }
 }
