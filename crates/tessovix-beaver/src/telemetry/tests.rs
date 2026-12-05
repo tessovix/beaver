@@ -347,9 +347,14 @@ fn the_question_is_due_for_unset_and_for_an_old_version() {
 }
 
 #[test]
-fn no_server_is_set() {
-    assert!(ENDPOINT.is_none());
-    assert_eq!(send_note(), "Nothing is sent: no server is set.");
+fn server_is_set_without_query_or_fragment() {
+    let endpoint = ENDPOINT.expect("endpoint is set");
+    assert!(endpoint.starts_with("https://"));
+    assert!(!endpoint.contains('?') && !endpoint.contains('#'));
+    assert_eq!(
+        send_note(),
+        "The next report goes to beaver-report.tessovix.com, only after you answer yes."
+    );
 }
 
 struct TempDir(PathBuf);

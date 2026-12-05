@@ -1,6 +1,6 @@
 //! The local part of the usage report: the payload, the switch, and the question.
 //!
-//! The sender (`send`) opens a connection only if `ENDPOINT` is set. It is not set now.
+//! The sender (`send`) opens a connection only if `ENDPOINT` is set. It is set to the report Worker.
 //! The payload holds counts, ranges, and fixed names only. It holds no id, no path, no project,
 //! no text of a prompt or of a reply, and no name that the user chose.
 
@@ -24,15 +24,14 @@ pub use switch::{
     Answer, QUESTION_VERSION, Reason, TelemetrySettings, effective_enabled, env_keeps_off, reason,
 };
 
-/// The server that receives the report. The owner sets it in a release, and a CI test checks the
-/// body shape. With `None`, nothing is sent and no request is built.
-pub(crate) const ENDPOINT: Option<&str> = None;
+/// The server that receives the report. With `None`, nothing is sent and no request is built.
+pub(crate) const ENDPOINT: Option<&str> = Some("https://beaver-report.tessovix.com/v1/report");
 
 /// The line that `beaver telemetry show` prints under the payload.
 pub fn send_note() -> &'static str {
     match ENDPOINT {
         None => "Nothing is sent: no server is set.",
-        Some(_) => "The next report goes to the server that is set.",
+        Some(_) => "The next report goes to beaver-report.tessovix.com, only after you answer yes.",
     }
 }
 

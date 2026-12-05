@@ -64,7 +64,6 @@ fn the_status_names_the_three_states() {
 }
 
 #[test]
-fn no_server_means_no_task() {
+fn none_endpoint_means_no_task() {
     assert!(spawn_report_to(None, Duration::ZERO).is_none());
-    assert!(spawn_report().is_none());
 }
