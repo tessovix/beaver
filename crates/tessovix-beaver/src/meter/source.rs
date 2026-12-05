@@ -52,6 +52,26 @@ impl Source {
         }
     }
 
+    /// The source of the default log locations `dirs` of `format`. It reads the prices and the
+    /// saved hours in the data directory `data`. For Claude Code, the report also reads the
+    /// events of the context notice in `data` and the MCP servers under `home`.
+    pub fn of_default_locations(
+        format: LogFormat,
+        dirs: Vec<PathBuf>,
+        data: Option<PathBuf>,
+        home: Option<PathBuf>,
+    ) -> Self {
+        let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
+        let mut source = Self::new(dirs, prices).with_format(format);
+        if let Some(data) = data {
+            source = source
+                .with_history(history::history_path(&data))
+                .with_nudges(data);
+        }
+        source.mcp_home = home;
+        source
+    }
+
     /// The same source for logs of a different format.
     pub fn with_format(mut self, format: LogFormat) -> Self {
         self.format = format;

@@ -111,6 +111,11 @@ function table(id, headers, rows) {
   byId(id).replaceChildren(thead, body);
 }
 
+// A section of a table with no rows stays hidden: the logs of an agent can lack that data.
+function showSection(id, rows) {
+  byId(id).closest("section").hidden = rows.length === 0;
+}
+
 function tiles(report) {
   const totals = report.totals;
   const items = [
@@ -145,6 +150,7 @@ function tokenTypes(report) {
 }
 
 function models(report) {
+  showSection("models", report.models);
   const largest = Math.max(0, ...report.models.map((m) => m.cost_usd ?? 0));
   table(
     "models",
@@ -285,6 +291,7 @@ function carry(report) {
 }
 
 function sessions(report) {
+  showSection("sessions", report.top_sessions);
   table(
     "sessions",
     ["Session", "Requests", "Prompts", "Prompt tokens per request", "Cache hit", "Cost"],
@@ -307,6 +314,7 @@ function errorCell(tool) {
 }
 
 function tools(report) {
+  showSection("tools", report.tools);
   table(
     "tools",
     ["Tool", "Calls", "Errors", "Error share", "Result tokens (estimate)"],
@@ -372,7 +380,7 @@ let newest = 0;
 async function load() {
   const number = ++newest;
   const form = new FormData(byId("filter"));
-  const query = new URLSearchParams({ days: form.get("days") });
+  const query = new URLSearchParams({ days: form.get("days"), agent: form.get("agent") });
   const project = form.get("project").trim();
   if (project) query.set("project", project);
 
@@ -384,6 +392,13 @@ async function load() {
     const response = await fetch(`/api/summary?${query}`);
     const body = await response.json();
     if (number !== newest) return;
+    // The agent has no log location on this machine: the message says it in full.
+    if (response.status === 404) {
+      status.textContent = body.error.message;
+      view.hidden = true;
+      view.removeAttribute("aria-busy");
+      return;
+    }
     if (!response.ok) throw new Error(body.error.message);
     render(body, project);
     // Saved hours show also when no log holds a request.
@@ -404,6 +419,6 @@ byId("filter").addEventListener("submit", (event) => {
   load();
 });
 byId("filter").addEventListener("change", (event) => {
-  if (event.target.name === "days") load();
+  if (event.target.name === "days" || event.target.name === "agent") load();
 });
 views.overview = load;

@@ -711,12 +711,13 @@ The proxy and the page of `beaver` listen on `127.0.0.1`.
 `beaver ui` starts only the page. Its options are `--listen ADDR` (`127.0.0.1` or `[::1]` with a
 port) and `--no-open`.
 
-**NOTE:** The web page shows Claude Code only. For a different agent, use
-`beaver meter --agent NAME`.
+**NOTE:** The Overview has an Agent list: Claude Code, Codex, OpenCode, DeepSeek Harness, and
+Command Code. The Breakdown view and some Overview parts (startup, carry cost, unused skills) are
+for Claude Code only.
 
 | View | Contents |
 |---|---|
-| Overview | Cost by token type, models, sessions, tools with errors, and activity by weekday and hour, from the Claude Code logs and the saved hours |
+| Overview | Cost by token type, models, sessions, tools with errors, and activity by weekday and hour, from the logs of the agent that you select and the saved hours |
 | Breakdown | The [cost breakdown](#cost-breakdown) of the Claude Code logs for a period in days |
 | Agents | The state of each agent, with Connect and Remove buttons |
 | Providers | Your providers and [saved keys](#saved-keys), the selected providers, the Beaver key, and [suggested free providers](#suggested-free-providers) |
