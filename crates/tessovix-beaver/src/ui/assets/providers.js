@@ -215,20 +215,7 @@ function showProviders(view) {
   byId("selected").replaceChildren(...APIS.map((entry) => selection(view, entry)));
   showProviderList(view);
   byId("providers-path").textContent = `File: ${view.path}`;
-  const list = byId("add-provider").elements.preset;
-  if (list.options.length === 0) {
-    list.append(...presets.map((p, index) => option(String(index), p.name)));
-    list.append(option("", "Custom address"));
-    fillPreset();
-  }
-}
-
-function fillPreset() {
-  const fields = byId("add-provider").elements;
-  const preset = presets[fields.preset.value === "" ? -1 : Number(fields.preset.value)];
-  fields.name.value = preset?.name ?? "";
-  fields.base_url.value = preset?.base_url ?? "";
-  fields.messages_auth.value = preset?.messages_auth ?? "x-api-key";
+  showChoices();
 }
 
 async function loadProviders() {
@@ -244,20 +231,6 @@ async function loadProviders() {
     byId("providers-body").hidden = true;
   }
 }
-
-byId("add-provider").elements.preset.addEventListener("change", fillPreset);
-
-byId("add-provider").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const fields = event.target.elements;
-  const added = await change({
-    action: "add_provider",
-    name: fields.name.value,
-    base_url: fields.base_url.value.trim(),
-    messages_auth: fields.messages_auth.value,
-  }, "The provider is saved. Add a key, then select the provider.");
-  if (added) fillPreset();
-});
 
 views.providers = () => {
   providersStatus("");

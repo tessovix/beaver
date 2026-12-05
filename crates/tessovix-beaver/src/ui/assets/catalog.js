@@ -15,6 +15,9 @@ const LIMITS = [
   ["tpd", "tokens a day"],
 ];
 
+// The suggested providers that the page read last. The add panel offers them.
+let catalogChoices = [];
+
 const catalogStatus = (text) => (byId("catalog-status").textContent = text);
 
 // The training label of a provider. Only "no" is not a warning.
@@ -71,16 +74,10 @@ function suggestedModels(models) {
   return details;
 }
 
-// Fills the form. Only the user saves it.
+// Picks the provider in the add panel. Only the user saves it.
 function useSuggestion(provider) {
-  const fields = byId("add-provider").elements;
-  // The empty value is the custom address.
-  fields.preset.value = "";
-  fields.name.value = provider.name;
-  fields.base_url.value = provider.base_url;
-  fields.messages_auth.value = provider.messages_auth;
-  fields.base_url.focus();
-  catalogStatus(`The form "Add a provider" has the data of ${provider.name}. It is not saved.`);
+  chooseProvider(provider);
+  catalogStatus(`The panel "Add a provider" has the data of ${provider.name}. It is not saved.`);
 }
 
 function suggestionCard(provider) {
@@ -106,6 +103,8 @@ function showCatalog(view) {
   const problem = byId("catalog-error");
   problem.textContent = view.error ? `The last update failed: ${view.error}.` : "";
   problem.hidden = !view.error;
+  catalogChoices = view.providers;
+  showChoices();
   byId("suggestions").replaceChildren(...view.providers.map(suggestionCard));
 }
 

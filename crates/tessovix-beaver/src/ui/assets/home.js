@@ -121,27 +121,30 @@ function showSteps(providers, agents) {
   showConnect(homeUrl, homeFormat);
 }
 
-// Beaver logs no status code, so it shows no rate. A rate needs requests to rate.
+// The rate of the proxy: requests with a status below 400. It needs requests to rate.
 function successTile(moneyReport) {
   const proxy = moneyReport?.proxy;
-  if (!proxy) return ["Success rate", "-", "No data"];
-  if (proxy.requests === 0) return ["Success rate", "-", "no request yet"];
-  return ["Success rate", "Unknown", "Beaver logs no status code"];
+  if (!proxy) return ["Success rate", "-", ["No data"]];
+  if (proxy.requests === 0) return ["Success rate", "-", ["no request yet"]];
+  const failed = proxy.failed ?? 0;
+  const rate = percent((proxy.requests - failed) / proxy.requests);
+  return ["Success rate", rate, [`${count(failed)} failed of ${count(proxy.requests)}`]];
 }
 
 function showKpi(summary, moneyReport, providers) {
   const proxy = moneyReport?.proxy;
   const items = [
     successTile(moneyReport),
-    ["Providers saved", providers ? count(providers.providers.length) : "-", "in Providers"],
-    ["Requests", summary ? count(summary.totals.requests) : "-", "agent logs, 30 days"],
+    ["Providers saved", providers ? count(providers.providers.length) : "-", ["in Providers"]],
+    ["Requests", proxy ? count(proxy.requests) : "-",
+      ["through Beaver", summary ? `agent logs: ${count(summary.totals.requests)}` : "agent logs: -"]],
     ["Cost", summary ? money(summary.totals.cost_usd) : "-",
-      proxy ? `proxy: ${money(proxy.cost_usd)}` : "at list price"],
+      [proxy ? `proxy: ${money(proxy.cost_usd)}` : "at list price"]],
   ];
   byId("home-kpi").replaceChildren(
-    ...items.map(([label, value, note]) => {
+    ...items.map(([label, value, notes]) => {
       const tile = element("div");
-      tile.append(element("dt", label), element("dd", value), element("p", note, "hint"));
+      tile.append(element("dt", label), element("dd", value), ...notes.map((n) => element("p", n, "hint")));
       return tile;
     }),
   );

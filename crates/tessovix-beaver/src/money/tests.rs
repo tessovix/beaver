@@ -66,7 +66,8 @@ fn used_counts_proxy_delegation_and_unpriced_requests() {
         Used {
             requests: 4,
             cost_usd: 1.5,
-            unpriced_requests: 1
+            unpriced_requests: 1,
+            failed: 1
         }
     );
     assert_eq!(
@@ -74,7 +75,8 @@ fn used_counts_proxy_delegation_and_unpriced_requests() {
         Used {
             requests: 3,
             cost_usd: 0.25,
-            unpriced_requests: 1
+            unpriced_requests: 1,
+            failed: 0
         }
     );
     assert_eq!(r.agent_logs.unwrap().unpriced_requests, 2);
@@ -244,4 +246,24 @@ fn the_reader_reads_lines_skips_long_lines_and_accepts_a_missing_file() {
     assert_eq!(seen, ["one", "two", "three"]);
     for_each_line(&dir.join("none"), |_| panic!("no line")).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn failed_counts_proxy_rows_with_an_error_status_only() {
+    let rows = [
+        profile(json!({"status": 200})),
+        profile(json!({"status": 399})),
+        profile(json!({"status": 401})),
+        profile(json!({"status": 400})),
+        // The local model is not a request of the proxy.
+        profile(json!({"route": "local", "status": 500})),
+    ];
+    let calls = [json!({"time_ms": NOW, "status": "error", "cost_usd": null})];
+    let r = report(&rows, &calls, None, None);
+    assert_eq!((r.proxy.requests, r.proxy.failed), (4, 2));
+    assert_eq!(r.delegation.failed, 0);
+    assert_eq!(r.agent_logs.as_ref().unwrap().failed, 0);
+    let json = serde_json::to_value(&r).unwrap();
+    assert_eq!(json["proxy"]["failed"], 2);
+    assert_eq!(json["proxy"]["requests"], 4);
 }

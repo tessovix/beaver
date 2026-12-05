@@ -13,6 +13,8 @@ pub struct Used {
     pub cost_usd: f64,
     /// Requests that gave an answer and have no price.
     pub unpriced_requests: u64,
+    /// Requests with an error status (400 or higher). Only the proxy counts them.
+    pub failed: u64,
 }
 
 /// What one source saved. `usd` is `None` when Beaver cannot know it.

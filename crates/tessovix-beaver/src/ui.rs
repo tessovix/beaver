@@ -59,6 +59,7 @@ const SHELL_CSS: &str = include_str!("ui/assets/shell.css");
 const SHELL_JS: &str = include_str!("ui/assets/shell.js");
 const HOME_JS: &str = include_str!("ui/assets/home.js");
 const PROVIDERS_GRID_JS: &str = include_str!("ui/assets/providers-grid.js");
+const ADD_PROVIDER_JS: &str = include_str!("ui/assets/add-provider.js");
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// Takes the address of the page. `flag` is the option that selects it, for the error message.
@@ -157,6 +158,7 @@ fn router(source: Source, manage: Arc<Manage>) -> Router {
             "/providers-grid.js",
             get(|| asset(SCRIPT, PROVIDERS_GRID_JS)),
         )
+        .route("/add-provider.js", get(|| asset(SCRIPT, ADD_PROVIDER_JS)))
         .route("/api/summary", get(api::summary))
         .with_state(api::State::new(Arc::clone(&source)))
         .merge(breakdown::routes(Arc::clone(&manage), Arc::clone(&source)))
