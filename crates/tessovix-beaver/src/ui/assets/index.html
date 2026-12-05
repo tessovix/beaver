@@ -89,8 +89,8 @@
       </nav>
 
     <div id="view-overview">
-    <p class="hint">Tokens and cost from the Claude Code logs. The weekday and hour numbers also
-      count the saved hours of deleted logs.</p>
+    <p class="hint">Tokens and cost from the logs of the agent that you select. The weekday and
+      hour numbers also count the saved hours of deleted logs.</p>
     <form id="filter" class="filter">
       <fieldset>
         <legend>Period</legend>
@@ -99,6 +99,15 @@
         <label><input type="radio" name="days" value="30" checked><span>30 days</span></label>
         <label><input type="radio" name="days" value="90"><span>90 days</span></label>
       </fieldset>
+      <label>Agent
+        <select name="agent">
+          <option value="claude-code" selected>Claude Code</option>
+          <option value="codex">Codex</option>
+          <option value="opencode">OpenCode</option>
+          <option value="deepseek-harness">DeepSeek Harness</option>
+          <option value="command-code">Command Code</option>
+        </select>
+      </label>
       <label class="project">Project path contains
         <input type="text" name="project" maxlength="200" autocomplete="off" spellcheck="false">
       </label>

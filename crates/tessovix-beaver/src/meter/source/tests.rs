@@ -115,3 +115,29 @@ fn the_saved_name_of_an_agent_is_its_command_line_name() {
         assert_eq!(format.name(), value.get_name());
     }
 }
+
+#[test]
+fn a_source_of_the_default_locations_keeps_the_agent_and_the_extras() {
+    let tmp = TempDir::new();
+    let data = tmp.0.join("data");
+    let home = tmp.0.join("home");
+    for &format in LogFormat::value_variants() {
+        let dirs = vec![tmp.0.join(format.name())];
+        let source = Source::of_default_locations(
+            format,
+            dirs.clone(),
+            Some(data.clone()),
+            Some(home.clone()),
+        );
+        assert_eq!(source.format, format);
+        assert_eq!(source.dirs, dirs);
+        assert_eq!(source.history, Some(history::history_path(&data)));
+        assert_eq!(source.nudge_dir, Some(data.clone()));
+        assert_eq!(source.mcp_home, Some(home.clone()));
+    }
+    let bare = Source::of_default_locations(LogFormat::Codex, Vec::new(), None, None);
+    assert_eq!(
+        (bare.history, bare.nudge_dir, bare.mcp_home),
+        (None, None, None)
+    );
+}

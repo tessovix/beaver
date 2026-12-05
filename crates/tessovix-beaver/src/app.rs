@@ -12,7 +12,6 @@ use crate::meter::{self, Source};
 use crate::models::Cache;
 use crate::paths::{config_dir, data_dir};
 use crate::ports::{self, Override, PROXY_PORT_VAR, UI_PORT_VAR, effective, local_url};
-use crate::price::Prices;
 use crate::providers::Store;
 use crate::serve::{self, LocalBackend, LocalSource};
 use crate::settings::{Settings, SettingsError, settings_path};
@@ -153,19 +152,12 @@ pub async fn serve(
 
 /// The log directories of the page. With none, the page shows only the saved hours.
 fn page_source() -> Source {
-    let data = data_dir();
-    let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
-    let source = Source::new(meter::default_dirs(), prices);
-    let source = match data {
-        Some(data) => source
-            .with_history(meter::history_path(&data))
-            .with_nudges(data),
-        None => source,
-    };
-    match meter::home_dir() {
-        Some(home) => source.with_mcp_home(home),
-        None => source,
-    }
+    Source::of_default_locations(
+        meter::LogFormat::ClaudeCode,
+        meter::default_dirs(),
+        data_dir(),
+        meter::home_dir(),
+    )
 }
 
 /// `beaver ui`: runs the web page alone. The address is `listen`, else the port of

@@ -346,27 +346,26 @@ fn delegation(data: &Path) -> Result<delegate::Summary> {
 }
 
 fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter::Source> {
-    let default_locations = dir.is_none();
-    let dirs = dir.map_or_else(|| format.default_dirs(), |d| vec![format.location_in(d)]);
+    if let Some(dir) = dir {
+        let prices = data_dir()
+            .as_deref()
+            .map_or_else(Prices::default, Prices::load);
+        let dirs = vec![format.location_in(dir)];
+        return Ok(meter::Source::new(dirs, prices).with_format(format));
+    }
+    let dirs = format.default_dirs();
     if dirs.is_empty() {
         let variable = format.dir_variable();
         let or_set = variable.map_or_else(String::new, |name| format!(" or set {name}"));
         anyhow::bail!("no log directory exists: use --dir{or_set}");
     }
-    let data = data_dir();
-    let prices = data.as_deref().map_or_else(Prices::default, Prices::load);
-    let source = meter::Source::new(dirs, prices).with_format(format);
-    // The saved hours are of the default locations only.
-    let source = match data.filter(|_| default_locations) {
-        Some(data) => source
-            .with_history(meter::history_path(&data))
-            .with_nudges(data),
-        None => source,
-    };
-    Ok(match meter::home_dir().filter(|_| default_locations) {
-        Some(home) => source.with_mcp_home(home),
-        None => source,
-    })
+    // The saved hours, the notice events and the MCP servers are of the default locations only.
+    Ok(meter::Source::of_default_locations(
+        format,
+        dirs,
+        data_dir(),
+        meter::home_dir(),
+    ))
 }
 
 fn compare_cmd(source: &meter::Source, since: &str, json: bool) -> Result<()> {

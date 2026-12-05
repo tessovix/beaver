@@ -1,5 +1,6 @@
 //! `GET /api/summary`: the meter report as JSON.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,17 +9,25 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{self, Query};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use clap::ValueEnum as _;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use crate::meter::{self, Source};
+use crate::meter::{self, LogFormat, Source};
+use crate::paths::data_dir;
 use crate::serve::error_response;
+
+#[cfg(test)]
+mod tests;
 
 const DEFAULT_DAYS: u32 = 30;
 const MAX_DAYS: u32 = 3650;
 const MAX_PROJECT_CHARS: usize = 200;
 /// The server gives the same report for this time and does not read the logs again.
 const CACHE_TTL: Duration = Duration::from_secs(30);
+const BAD_AGENT: &str =
+    "agent must be claude-code, codex, opencode, deepseek-harness or command-code";
+const NO_LOGS: &str = "No logs of this agent on this machine.";
 
 /// The query as the browser sends it.
 #[derive(Deserialize)]
@@ -26,13 +35,15 @@ const CACHE_TTL: Duration = Duration::from_secs(30);
 pub(super) struct RawFilter {
     days: Option<u32>,
     project: Option<String>,
+    agent: Option<String>,
 }
 
-/// A query inside the limits.
+/// A query inside the limits. It is also the key of the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Filter {
     days: u32,
     project: Option<String>,
+    agent: LogFormat,
 }
 
 impl TryFrom<RawFilter> for Filter {
@@ -50,7 +61,57 @@ impl TryFrom<RawFilter> for Filter {
         {
             return Err("project must have 200 characters or less");
         }
-        Ok(Self { days, project })
+        let agent = raw
+            .agent
+            .as_deref()
+            .map_or(Ok(LogFormat::ClaudeCode), parse_agent)?;
+        Ok(Self {
+            days,
+            project,
+            agent,
+        })
+    }
+}
+
+/// The agent with this command line name. An alias, such as `dsh`, is not valid.
+fn parse_agent(name: &str) -> Result<LogFormat, &'static str> {
+    LogFormat::value_variants()
+        .iter()
+        .copied()
+        .find(|format| {
+            format
+                .to_possible_value()
+                .is_some_and(|value| value.get_name() == name)
+        })
+        .ok_or(BAD_AGENT)
+}
+
+/// Finds the log locations of an agent.
+type Locate = dyn Fn(LogFormat) -> Vec<PathBuf> + Send + Sync;
+
+/// The sources of the agents. Claude Code uses the source of the page. Each other agent gets a
+/// new source for each scan, so that the page sees a log location that an install adds.
+#[derive(Clone)]
+struct Agents {
+    claude_code: Arc<Source>,
+    locate: Arc<Locate>,
+    data: Option<PathBuf>,
+    home: Option<PathBuf>,
+}
+
+impl Agents {
+    /// The source of `agent`. `None` if the agent has no log location.
+    fn source(&self, agent: LogFormat) -> Option<Arc<Source>> {
+        if agent == LogFormat::ClaudeCode {
+            return Some(Arc::clone(&self.claude_code));
+        }
+        let dirs = (self.locate)(agent);
+        if dirs.is_empty() {
+            return None;
+        }
+        let source =
+            Source::of_default_locations(agent, dirs, self.data.clone(), self.home.clone());
+        Some(Arc::new(source))
     }
 }
 
@@ -61,20 +122,48 @@ struct Cached {
     json: Bytes,
 }
 
-/// State of the API. The lock lets only one scan of the logs run at a time.
+/// State of the API. The lock lets only one scan of the logs run at a time. The cache holds
+/// one report only.
 #[derive(Clone)]
 pub(super) struct State {
-    source: Arc<Source>,
+    agents: Agents,
     last: Arc<Mutex<Option<Cached>>>,
 }
 
 impl State {
+    /// The state with `source` for Claude Code and the default log locations of the other agents.
     pub(super) fn new(source: Arc<Source>) -> Self {
-        Self {
+        Self::with_locate(
             source,
+            Arc::new(LogFormat::default_dirs),
+            data_dir(),
+            meter::home_dir(),
+        )
+    }
+
+    fn with_locate(
+        claude_code: Arc<Source>,
+        locate: Arc<Locate>,
+        data: Option<PathBuf>,
+        home: Option<PathBuf>,
+    ) -> Self {
+        let agents = Agents {
+            claude_code,
+            locate,
+            data,
+            home,
+        };
+        Self {
+            agents,
             last: Arc::default(),
         }
     }
+}
+
+/// The result of a scan.
+enum Scan {
+    Report(Bytes),
+    NoLogs,
 }
 
 /// Replies with the meter report for the query.
@@ -83,7 +172,7 @@ pub(super) async fn summary(
     query: Result<Query<RawFilter>, QueryRejection>,
 ) -> Response {
     let Ok(Query(raw)) = query else {
-        return bad_request("the query is not correct: use days and project only");
+        return bad_request("the query is not correct: use days, project and agent only");
     };
     let filter = match Filter::try_from(raw) {
         Ok(filter) => filter,
@@ -97,8 +186,12 @@ pub(super) async fn summary(
     {
         return json_response(cached.json.clone());
     }
-    let source = state.source;
-    let scan = tokio::task::spawn_blocking(move || -> anyhow::Result<Bytes> {
+    let agents = state.agents;
+    // The search for the log locations reads the disk, so it is also in the blocking task.
+    let scan = tokio::task::spawn_blocking(move || -> anyhow::Result<Scan> {
+        let Some(source) = agents.source(filter.agent) else {
+            return Ok(Scan::NoLogs);
+        };
         let report = source.report(filter.days, filter.project.clone())?;
         let json = Bytes::from(meter::to_json(&report)?);
         *last = Some(Cached {
@@ -106,10 +199,11 @@ pub(super) async fn summary(
             at: Instant::now(),
             json: json.clone(),
         });
-        Ok(json)
+        Ok(Scan::Report(json))
     });
     match scan.await {
-        Ok(Ok(json)) => json_response(json),
+        Ok(Ok(Scan::Report(json))) => json_response(json),
+        Ok(Ok(Scan::NoLogs)) => error_response(StatusCode::NOT_FOUND, NO_LOGS, "not_found_error"),
         Ok(Err(e)) => read_failed(&e),
         Err(e) => read_failed(&e),
     }
