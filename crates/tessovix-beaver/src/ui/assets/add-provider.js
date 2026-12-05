@@ -4,6 +4,7 @@
 "use strict";
 
 // Official pages where a user makes a key. Add a link only if the lead checked it.
+// A row of the catalog table can give its own link in `key_url`.
 const KEY_LINKS = { OpenRouter: "https://openrouter.ai/keys" };
 const OTHER_CHOICE = { name: "Other address", base_url: "", messages_auth: "x-api-key" };
 // The proxy reloads its config every 2 s. The wait makes the first request work.
@@ -31,10 +32,13 @@ function modelsVerdict(provider) {
   return { ok: true, text: `Key works, ${count(models.list.length)} models`, models };
 }
 
-function choiceItems() {
+// The choices in groups: the checked group first, then the unchecked group.
+function choiceGroups() {
   const known = new Set(presets.map((preset) => preset.base_url));
   const suggested = catalogChoices.filter((item) => !known.has(item.base_url));
-  return [...presets, ...suggested, OTHER_CHOICE];
+  const unchecked = suggested.filter((item) => !item.reviewed);
+  const checked = [...presets, ...suggested.filter((item) => item.reviewed), OTHER_CHOICE];
+  return { checked, unchecked };
 }
 
 function choiceButton(item) {
@@ -51,6 +55,16 @@ function choiceButton(item) {
   return node;
 }
 
+// True for an absolute `https:` address. Other links are not shown.
+function isSecureLink(text) {
+  if (typeof text !== "string") return false;
+  try {
+    return new URL(text).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 // Fills the form from an item. "Other address" opens the Advanced fold.
 function chooseProvider(item) {
   choice = item;
@@ -60,7 +74,8 @@ function chooseProvider(item) {
   fields.messages_auth.value = item.messages_auth;
   if (item === OTHER_CHOICE) byId("add-advanced").open = true;
   const link = byId("add-link");
-  const url = Object.hasOwn(KEY_LINKS, item.name) ? KEY_LINKS[item.name] : null;
+  const fixed = Object.hasOwn(KEY_LINKS, item.name) ? KEY_LINKS[item.name] : null;
+  const url = isSecureLink(item.key_url) ? item.key_url : fixed;
   link.hidden = !url;
   if (url) link.href = url;
   showChoices();
@@ -72,7 +87,14 @@ function showChoices() {
     chooseProvider(presets[0]);
     return;
   }
-  byId("add-choices").replaceChildren(...choiceItems().map(choiceButton));
+  const { checked, unchecked } = choiceGroups();
+  const nodes = checked.map(choiceButton);
+  if (unchecked.length > 0) {
+    const text = `${UNCHECKED_LABEL}. ${unchecked[0].note ?? ""}`;
+    const label = element("p", text, "flag group-label");
+    nodes.push(label, ...unchecked.map(choiceButton));
+  }
+  byId("add-choices").replaceChildren(...nodes);
 }
 
 function showAddForm() {

@@ -279,6 +279,9 @@ These rules apply to the catalog:
 - A failed update keeps the last good catalog. `catalog.json` in the data directory
   ([Saved hours](#saved-hours)) holds it. On Linux, only your user can read this file.
 - The page shows only the providers that Beaver knows, and only their text chat models.
+  Beaver knows 38 providers. 8 come first. The other 30 come below the label **Not checked by
+  Beaver: privacy unknown**. Beaver did not read their privacy terms. Each of them can keep or
+  train on your prompts.
 - The training label and the retention text come from a table in Beaver, not from the catalog.
   A **Yes** or **No** label has an official source and the date of the check.
 - The label **Unknown** means: treat the provider as one that trains on your data. A saved
