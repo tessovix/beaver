@@ -1,6 +1,6 @@
 # Beaver terms of use
 
-Beaver 0.0.2, in development. Last updated 2026-12-01.
+Beaver 0.0.3, in development. Last updated 2026-12-05.
 
 These terms tell you your responsibilities and the limits of the Beaver project when you use
 Beaver. By your use of Beaver, you accept them.
@@ -50,7 +50,7 @@ can block your keys or your accounts, also paid ones. This is your decision and 
 - Send confidential data, personal data, or code of another person only if you have the right.
 - Beaver reads the session logs of your coding agents on your machine. A running Beaver reads
   them each hour. Use Beaver only for logs that you have the right to read.
-- Beaver sends no usage data to the Beaver project. See the
+- Beaver sends an anonymous usage report to the Beaver project only if you say yes. See the
   [data policy](https://beaver.tessovix.com/data/).
 
 ## 5. Changes to your machine
