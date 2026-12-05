@@ -22,6 +22,7 @@ mod render;
 mod rows;
 mod shadow;
 mod source;
+mod startup;
 mod summary;
 pub(crate) mod time;
 mod trace;
