@@ -69,3 +69,31 @@ pub struct Report {
     /// The monthly fee of the settings.
     pub monthly_fee_usd: Option<f64>,
 }
+
+impl Saved {
+    /// The row of the subagent shadow. It has no USD value, so no sum counts it. `shadow` is the
+    /// difference in USD and the requests that it counts.
+    pub fn subagent_shadow(shadow: Option<(f64, u64)>) -> Self {
+        let (requests, note) = match shadow {
+            Some((difference, requests)) => (
+                requests,
+                format!(
+                    "Shadow only, not saved. The subagent tokens on the next cheaper model \
+                     would cost {:.4} USD {}. Quality was not measured.",
+                    difference.abs(),
+                    if difference < 0.0 { "more" } else { "less" },
+                ),
+            ),
+            None => (
+                0,
+                "unknown. No subagent request has a cheaper model.".to_owned(),
+            ),
+        };
+        Self {
+            source: "subagent_shadow",
+            usd: None,
+            requests,
+            note,
+        }
+    }
+}
