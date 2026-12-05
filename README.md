@@ -324,7 +324,8 @@ sends the request with your saved key. Your Claude requests do not go through Be
 5. **WARNING:** The task and the files that it names go to this provider. A free provider can
    keep them or train a model on them. Then turn on **Allow delegation** for the provider.
 
-The plugin starts `beaver mcp`. It has no hooks. It does not change `ANTHROPIC_BASE_URL`, and it
+The plugin starts `beaver mcp`. It has a skill, `delegate`, that tells Claude which tasks to give
+to a provider and to check each reply. It has no hooks. It does not change `ANTHROPIC_BASE_URL`, and it
 does not read a sign-in file.
 
 ```mermaid

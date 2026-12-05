@@ -31,7 +31,7 @@ function freeOnlySwitch(checked, what, save) {
 
 // The consent of the user: with it off, a coding agent cannot give a task to this provider.
 function delegateSwitch(provider) {
-  const wrap = element("div", undefined, "key");
+  const wrap = element("div", undefined, "delegate");
   const label = element("label", undefined, "toggle");
   const box = element("input");
   box.type = "checkbox";
@@ -41,7 +41,7 @@ function delegateSwitch(provider) {
     const body = { action: "set_delegate", id: provider.id, delegate: box.checked };
     if (!(await change(body, "Saved."))) box.checked = provider.delegate;
   });
-  label.append(box, element("span", "Allow delegation."));
+  label.append(box, element("span", "Allow Claude to give tasks to this provider"));
   wrap.append(label, element("p", DELEGATE_NOTE, "hint"));
   return wrap;
 }

@@ -54,6 +54,10 @@ button[aria-pressed="true"] { border-color: var(--bar); box-shadow: inset 0 -3px
 .provider-row .info { display: flex; flex: 1 1 14rem; flex-direction: column; min-width: 0; }
 .provider-row .info span, .provider-row strong { overflow-wrap: anywhere; }
 .provider-row .actions { margin-top: 0; align-items: center; }
+.provider-row .delegate { flex: 1 0 100%; padding-top: 8px; border-top: 1px solid var(--line); }
+.provider-row .delegate .hint { margin: 0; }
+.install-commands { margin-top: 8px; }
+#home-proxy > summary { font-weight: 600; cursor: pointer; padding: 12px 0; }
 #providers { margin: 16px 0; }
 #view-providers > #providers-body > .card { margin: 16px 0; }
 

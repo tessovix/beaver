@@ -2,6 +2,7 @@
 //! token of this run. No reply holds a saved key.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json, State};
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::manage::{Failure, Manage, Shared, accept, blocking};
 use super::models::{ListView, list_view, now_ms};
 use crate::catalog::{Training, by_base_url};
+use crate::meter::beaver_plugin_enabled;
 use crate::models::Cache;
 use crate::providers::{
     Change, MasterKey, MessagesAuth, OffReason, PRESETS, Preset, Provider, ProviderError,
@@ -64,6 +66,8 @@ pub(super) struct View {
     /// Location of the provider file.
     path: String,
     presets: &'static [Preset],
+    /// True if the Claude Code settings turn on the Beaver plugin.
+    plugin_enabled: bool,
 }
 
 /// The body of a request for a new Beaver key: an empty object.
@@ -138,6 +142,17 @@ fn provider_view(
     }
 }
 
+/// True if the settings of Claude Code in the home directory turn on the Beaver plugin.
+fn plugin_enabled(state: &Manage) -> bool {
+    let machine = &state.machine;
+    let name = if machine.windows {
+        "USERPROFILE"
+    } else {
+        "HOME"
+    };
+    (machine.env)(name).is_some_and(|home| beaver_plugin_enabled(Path::new(&home)))
+}
+
 /// The file and the master key on the disk, at the time `now_ms`. Blocking.
 pub(super) fn view_at(state: &Manage, now_ms: u64) -> Result<View, Failure> {
     let store = store(state)?;
@@ -168,6 +183,7 @@ pub(super) fn view_at(state: &Manage, now_ms: u64) -> Result<View, Failure> {
         proxy_url: state.proxy_url().ok(),
         path: store.path().display().to_string(),
         presets: &PRESETS,
+        plugin_enabled: plugin_enabled(state),
     })
 }
 

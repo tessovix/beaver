@@ -115,7 +115,7 @@ function providerRow(view, provider) {
   }
   const check = keyChecks.get(provider.id);
   if (check) row.append(element("span", check.text, check.ok ? "chip ok" : "chip bad"));
-  row.append(actions);
+  row.append(actions, delegateSwitch(provider));
   return row;
 }
 

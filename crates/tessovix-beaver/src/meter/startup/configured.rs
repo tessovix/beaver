@@ -92,6 +92,27 @@ fn plugin_servers(bytes: &[u8]) -> Names {
         .collect()
 }
 
+/// The prefix of the key of the Beaver plugin in `enabledPlugins`: `beaver@<marketplace>`.
+const PLUGIN_PREFIX: &str = "beaver@";
+
+/// True if `.claude/settings.json` under `home` turns on a plugin with a key `beaver@...`.
+/// A missing or invalid file gives false.
+pub(in crate::meter) fn plugin_enabled(home: &Path, read: Reader) -> bool {
+    let Some(bytes) = read(&home.join(".claude/settings.json")) else {
+        return false;
+    };
+    let plugins: EnabledPlugins = parse(&bytes);
+    plugins
+        .enabled
+        .iter()
+        .any(|(key, on)| *on && key.starts_with(PLUGIN_PREFIX))
+}
+
+/// [`plugin_enabled`] on the real file system.
+pub fn beaver_plugin_enabled(home: &Path) -> bool {
+    plugin_enabled(home, &read_file)
+}
+
 /// The configured server names under `home`.
 pub(in crate::meter) fn configured_servers(home: &Path, read: Reader) -> BTreeSet<String> {
     let mut names = BTreeSet::new();

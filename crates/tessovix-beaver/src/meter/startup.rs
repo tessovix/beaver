@@ -28,8 +28,8 @@ use crate::price::Prices;
 mod configured;
 mod unused;
 
-pub use configured::home_dir;
 pub(super) use configured::read_file;
+pub use configured::{beaver_plugin_enabled, home_dir};
 pub(super) use unused::UnusedMcp;
 
 /// Advice that the logs prove: it holds no number.

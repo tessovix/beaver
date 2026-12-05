@@ -174,7 +174,7 @@ function providerCard(provider) {
   card.append(element("h3", provider.name));
   if (provider.training) card.append(trainingNote(provider.training));
   card.append(list, ...keys, modelSection(provider));
-  card.append(delegateSwitch(provider), rotationSwitch(provider));
+  card.append(rotationSwitch(provider));
   card.append(addKeyForm(provider), editForm(provider), actions);
   return card;
 }

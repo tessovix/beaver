@@ -39,20 +39,25 @@
       <p class="hint">This page runs on this machine. The report stays on this machine.</p>
       <p id="home-status" class="message" role="status"></p>
       <section id="home-steps-section" hidden>
-        <h3>Start in 3 steps</h3>
+        <h3>Give tasks to a free or cheap model (Claude subscription, recommended)</h3>
         <ol id="home-steps" class="steps"></ol>
+        <details id="home-proxy">
+          <summary>Use Beaver as a proxy (API keys)</summary>
+          <h3>Start in 3 steps</h3>
+          <ol id="home-proxy-steps" class="steps"></ol>
+          <section id="home-connect" class="card" hidden>
+            <h3>Connect</h3>
+            <div class="tabs" role="group" aria-label="API format">
+              <button type="button" data-format="openai" aria-pressed="true">OpenAI</button>
+              <button type="button" data-format="anthropic" aria-pressed="false">Anthropic Messages</button>
+            </div>
+            <ul id="home-rows" class="rows"></ul>
+          </section>
+        </details>
       </section>
       <section>
         <h3>Last 30 days</h3>
         <dl id="home-kpi" class="tiles"></dl>
-      </section>
-      <section id="home-connect" class="card" hidden>
-        <h3>Connect</h3>
-        <div class="tabs" role="group" aria-label="API format">
-          <button type="button" data-format="openai" aria-pressed="true">OpenAI</button>
-          <button type="button" data-format="anthropic" aria-pressed="false">Anthropic Messages</button>
-        </div>
-        <ul id="home-rows" class="rows"></ul>
       </section>
     </div>
 

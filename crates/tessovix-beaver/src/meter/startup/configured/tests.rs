@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{configured_servers, read_file};
+use super::{configured_servers, plugin_enabled, read_file};
 
 const FAKE_TOKEN: &str = "tok-FAKE-0123456789-secret";
 
@@ -96,4 +96,33 @@ fn invalid_or_missing_files_give_no_names() {
     write(&home, ".claude/settings.json", "[1,2");
     assert!(names(&home).is_empty());
     fs::remove_dir_all(home).unwrap();
+}
+
+fn enabled(home: &Path) -> bool {
+    plugin_enabled(home, &read_file)
+}
+
+#[test]
+fn plugin_is_enabled_only_with_a_true_beaver_key() {
+    let home = temp_home();
+    write(
+        &home,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"beaver@tessovix":true,"other@x":false}}"#,
+    );
+    assert!(enabled(&home));
+    write(
+        &home,
+        ".claude/settings.json",
+        r#"{"enabledPlugins":{"beaver@tessovix":false,"beaverx@y":true}}"#,
+    );
+    assert!(!enabled(&home));
+}
+
+#[test]
+fn plugin_is_off_for_a_missing_or_invalid_file() {
+    let home = temp_home();
+    assert!(!enabled(&home));
+    write(&home, ".claude/settings.json", "{not json");
+    assert!(!enabled(&home));
 }
