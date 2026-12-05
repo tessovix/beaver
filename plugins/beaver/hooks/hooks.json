@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "beaver hook context-nudge || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
