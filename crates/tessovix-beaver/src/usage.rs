@@ -42,10 +42,16 @@ fn parse_usage_obj(u: &Value) -> Usage {
     let output = u64_at(u, "output_tokens").or_else(|| u64_at(u, "completion_tokens"));
     if is_openai {
         let cached = openai_details.and_then(|d| u64_at(d, "cached_tokens"));
+        // `cached_tokens` excludes the written tokens. All writes get the price of a 30 minute
+        // write: a 12 hour write costs more, so the cost can be low.
+        let written = openai_details.and_then(|d| u64_at(d, "cache_write_tokens"));
         return Usage {
-            input_tokens: input.map(|i| i.saturating_sub(cached.unwrap_or(0))),
+            input_tokens: input.map(|i| {
+                i.saturating_sub(cached.unwrap_or(0))
+                    .saturating_sub(written.unwrap_or(0))
+            }),
             cache_read_tokens: cached,
-            cache_write_tokens: None,
+            cache_write_tokens: written,
             output_tokens: output,
             error: None,
         };
@@ -199,6 +205,26 @@ mod tests {
         assert_eq!(u.input_tokens, Some(200));
         assert_eq!(u.cache_read_tokens, Some(800));
         assert_eq!(u.output_tokens, Some(20));
+    }
+
+    #[test]
+    fn openai_cache_writes_are_not_new_input() {
+        let sse = concat!(
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":12000,",
+            "\"input_tokens_details\":{\"cached_tokens\":4000,\"cache_write_tokens\":7000},",
+            "\"output_tokens\":9}}}\n\n",
+        );
+        let u = feed(sse, 11);
+        assert_eq!(u.input_tokens, Some(1000));
+        assert_eq!(u.cache_read_tokens, Some(4000));
+        assert_eq!(u.cache_write_tokens, Some(7000));
+        let chat = parse_usage_obj(
+            &serde_json::json!({"prompt_tokens": 10, "completion_tokens": 1,
+            "prompt_tokens_details": {"cached_tokens": 3, "cache_write_tokens": 20}}),
+        );
+        assert_eq!(chat.input_tokens, Some(0));
+        assert_eq!(chat.cache_write_tokens, Some(20));
     }
 
     #[test]

@@ -135,8 +135,8 @@ const DEFAULTS: [(&str, [f64; 4]); 30] = [
     ("gpt-6-astra", [10.0, 1.0, 12.5, 50.0]),
     ("gpt-6-sol", [2.0, 0.20, 2.5, 10.0]),
     ("gpt-6-luna", [0.10, 0.01, 0.125, 0.50]),
-    // A promotion price until 2026-11-30.
-    ("gpt-5.6-sol", [4.0, 0.40, 5.0, 20.0]),
+    // The promotion price ended on 2026-11-30. Older requests get this price too.
+    ("gpt-5.6-sol", [5.0, 0.50, 6.25, 30.0]),
     ("gpt-5.6-terra", [2.0, 0.20, 2.5, 12.0]),
     ("gpt-5.6-luna", [0.20, 0.02, 0.25, 1.20]),
     ("gpt-5.5", [5.0, 0.50, 5.0, 30.0]),
