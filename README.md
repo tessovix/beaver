@@ -319,7 +319,7 @@ sends the request with your saved key. Your Claude requests do not go through Be
 1. Build Beaver, and put the `beaver` program in your `PATH`.
 2. Add the marketplace: `claude plugin marketplace add tessovix/beaver`. As an alternative, use
    the path of your copy of this repository.
-3. Install the plugin: `claude plugin install beaver@beaver`.
+3. Install the plugin: `claude plugin install beaver@tessovix`.
 4. Start `beaver`, and open the **Providers** view. Save a provider and a key.
 5. **WARNING:** The task and the files that it names go to this provider. A free provider can
    keep them or train a model on them. Then turn on **Allow delegation** for the provider.
