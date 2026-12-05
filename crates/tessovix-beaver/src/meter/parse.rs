@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::carry::program;
 use super::quota::Quota;
 use super::startup::listings::{self, Event};
+use super::tasks::effort::Effort;
 use super::time::parse_utc_ms;
 use super::trace::{self, COMPACT_BOUNDARY, Item};
 use crate::price::Seller;
@@ -78,6 +79,8 @@ pub(super) struct Request {
     pub(super) other_speed: bool,
     /// `usage.iterations` has more than 1 item.
     pub(super) many_iterations: bool,
+    /// The reasoning effort of a Claude Code line. `None`: no known level.
+    pub(super) effort: Option<Effort>,
 }
 
 /// The result of one tool call.
@@ -156,6 +159,7 @@ struct RawLine {
     compact_metadata: Option<Value>,
     is_compact_summary: Option<bool>,
     attachment: Option<Value>,
+    effort: Option<Value>,
 }
 
 /// Reads one JSONL line. `None` is a line type that the meter does not count. With `trace`, the
@@ -184,8 +188,14 @@ pub(super) fn parse_line(line: &[u8], trace: bool) -> Result<Option<Entry>, BadL
     let listing;
     let body = if assistant {
         let request_id = raw.request_id.unwrap_or_default();
-        let request =
-            request(&message, &session, sidechain).map(|(id, data)| ((id, request_id), data));
+        let request = request(&message, &session, sidechain).map(|(id, mut data)| {
+            data.effort = raw
+                .effort
+                .as_ref()
+                .and_then(Value::as_str)
+                .and_then(Effort::parse);
+            ((id, request_id), data)
+        });
         if trace {
             items.extend(request.iter().map(|(key, _)| Item::Request(key.clone())));
             items.extend(trace::calls(&message, ts_ms));
@@ -301,6 +311,7 @@ fn request(message: &Value, session: &str, subagent: bool) -> Option<(String, Re
             .get("iterations")
             .and_then(Value::as_array)
             .is_some_and(|items| items.len() > 1),
+        effort: None,
     };
     Some((id.to_owned(), data))
 }

@@ -134,6 +134,7 @@ impl CodexFile {
             tokens,
             other_speed: false,
             many_iterations: false,
+            effort: None,
         }
     }
 

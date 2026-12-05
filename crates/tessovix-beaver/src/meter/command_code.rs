@@ -132,5 +132,6 @@ fn request(line: &Value, session: &str) -> Option<Request> {
         ]),
         other_speed: false,
         many_iterations: false,
+        effort: None,
     })
 }
