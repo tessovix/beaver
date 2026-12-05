@@ -64,10 +64,7 @@ function showSettings(view) {
 }
 
 async function loadSettings() {
-  if (!token) {
-    settingsStatus(NO_TOKEN);
-    return;
-  }
+  if (!token) return;
   try {
     showSettings(await api("/api/settings"));
     byId("settings-body").hidden = false;

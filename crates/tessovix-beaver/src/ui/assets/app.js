@@ -28,7 +28,6 @@ function element(tag, text, className) {
 
 // The token of this run comes in the address fragment. It stays in this tab only.
 const TOKEN_KEY = "beaver-token";
-const NO_TOKEN = "To use this view, open the address that the beaver command prints.";
 const hashToken = () => new URLSearchParams(location.hash.slice(1)).get("token");
 const cleanAddress = () => history.replaceState(null, "", location.pathname + location.search);
 
@@ -45,6 +44,8 @@ function takeToken() {
 }
 
 const token = takeToken();
+// A page with no token cannot call a protected route: the views show one card instead.
+byId("no-token").hidden = Boolean(token);
 window.addEventListener("hashchange", () => {
   const given = hashToken();
   // The new load reads the new token from the address.
@@ -55,6 +56,7 @@ window.addEventListener("hashchange", () => {
 // A request with the token. A `body` makes it a POST. Do not set `mode`: with the default mode,
 // the browser sends the origin of the page, which the server checks.
 async function api(path, body) {
+  if (!token) throw new Error("no token");
   const options = { headers: { "x-beaver-token": token } };
   if (body !== undefined) {
     options.method = "POST";

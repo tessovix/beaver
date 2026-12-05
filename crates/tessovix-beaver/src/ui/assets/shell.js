@@ -61,6 +61,7 @@ async function showProxyFoot() {
       // The foot keeps the text "unknown".
     }
   }
+  byId("proxy-foot").hidden = !token;
   byId("proxy-dot").className = `dot ${level}`;
   byId("proxy-foot-text").textContent = text;
 }
