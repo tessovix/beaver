@@ -4,20 +4,29 @@ use serde::{Deserialize, Serialize};
 
 use crate::meter::Effort;
 
-/// The fewest passed tasks at medium effort that the rule needs.
-pub const MIN_MEDIUM_TASKS: u64 = 20;
+/// The fewest passed tasks at the advised effort that the rule needs.
+pub const MIN_ADVISED_TASKS: u64 = 20;
 /// The fewest passed tasks at the current effort that the rule needs.
 pub const MIN_CURRENT_TASKS: u64 = 5;
-/// The median cost of the current level must be this many times the median cost of medium.
+/// The median cost of the current level must be this many times the median cost of the advised level.
 pub const MIN_COST_RATIO: f64 = 1.5;
-/// The rework share of medium can be at most this much more than the current level.
+/// The rework share of the advised level can be at most this much more than the current level.
 pub const MAX_REWORK_RISE: f64 = 0.10;
 /// Older numbers give no advice: 7 days in milliseconds.
 pub const MAX_STATS_AGE_MS: u64 = 7 * 86_400_000;
 /// The rule ignores differences smaller than this, which come from the rounding of floats.
 const TOLERANCE: f64 = 1e-9;
-/// The level that the rule advises.
-const ADVISED: Effort = Effort::Medium;
+
+/// The level that the rule advises for `from`: the next level below. `Low` has none.
+pub fn advised_for(from: Effort) -> Option<Effort> {
+    match from {
+        Effort::Low => None,
+        Effort::Medium => Some(Effort::Low),
+        Effort::High => Some(Effort::Medium),
+        Effort::Xhigh => Some(Effort::High),
+        Effort::Max => Some(Effort::Xhigh),
+    }
+}
 
 /// The passed tasks of one effort level.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -85,21 +94,21 @@ pub struct Advice {
 pub enum NoAdvice {
     /// The transcript shows no effort level.
     NoEffort,
-    /// The current level is medium or lower.
-    NotHigh,
-    /// No numbers, or no numbers for the current level or for medium.
+    /// The current level is the lowest level, so no lower level exists.
+    AlreadyLowest,
+    /// No numbers, or no numbers for the current level or for the advised level.
     NoStats,
     /// The numbers are older than 7 days.
     OldStats,
-    /// Too few passed tasks at medium.
+    /// Too few passed tasks at the advised level.
     FewMediumTasks,
     /// Too few passed tasks at the current level.
     FewCurrentTasks,
     /// A level has no cost.
     NoCost,
-    /// Medium does not cost much less.
+    /// The advised level does not cost much less.
     SmallSaving,
-    /// Medium has more rework.
+    /// The advised level has more rework.
     MoreRework,
 }
 
@@ -145,19 +154,17 @@ pub fn advise(
     now_ms: u64,
 ) -> Result<Advice, NoAdvice> {
     let from = current.ok_or(NoAdvice::NoEffort)?;
-    if from <= ADVISED {
-        return Err(NoAdvice::NotHigh);
-    }
+    let to = advised_for(from).ok_or(NoAdvice::AlreadyLowest)?;
     let stats = stats.ok_or(NoAdvice::NoStats)?;
     if now_ms.saturating_sub(stats.written_ms) > MAX_STATS_AGE_MS {
         return Err(NoAdvice::OldStats);
     }
     let levels = stats.levels_of(repo);
     let level = |effort| levels.iter().find(|stats| stats.effort == effort);
-    let (Some(medium), Some(high)) = (level(ADVISED), level(from)) else {
+    let (Some(medium), Some(high)) = (level(to), level(from)) else {
         return Err(NoAdvice::NoStats);
     };
-    if medium.passed < MIN_MEDIUM_TASKS {
+    if medium.passed < MIN_ADVISED_TASKS {
         return Err(NoAdvice::FewMediumTasks);
     }
     if high.passed < MIN_CURRENT_TASKS {
@@ -179,7 +186,7 @@ pub fn advise(
     }
     Ok(Advice {
         from,
-        to: ADVISED,
+        to,
         cost_ratio,
     })
 }

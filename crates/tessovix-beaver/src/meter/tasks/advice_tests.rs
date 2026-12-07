@@ -99,8 +99,8 @@ fn a_task_gets_the_event_of_its_first_prompt() {
 }
 
 #[test]
-fn a_task_at_medium_is_in_no_group() {
-    let events = [event("s2", ms(10, 0), Effort::Medium, None)];
+fn a_task_at_low_is_in_no_group() {
+    let events = [event("s2", ms(10, 0), Effort::Low, None)];
     let shadow = run(&events).row.effort_shadow;
     assert_eq!(shadow.as_ref().map(|s| s.advised.passed), Some(0));
     assert_eq!(shadow.as_ref().map(|s| s.not_advised.passed), Some(0));

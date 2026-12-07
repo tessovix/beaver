@@ -101,7 +101,7 @@ function showEffort(report) {
 
 function showEffortShadow(report) {
   const shadow = report.detail?.tasks?.effort_shadow;
-  const headers = ["Advice (shadow)", "Passed tasks at high effort or more", "Median cost of a passed task", "Passed tasks with a rework signal"];
+  const headers = ["Advice (shadow)", "Passed tasks at a level that has a lower level", "Median cost of a passed task", "Passed tasks with a rework signal"];
   const group = (name, row) => [
     name,
     count(row.passed),
@@ -111,9 +111,9 @@ function showEffortShadow(report) {
   const lines = !shadow
     ? [["Effort advice", NOT_AVAILABLE, "-", "-"]]
     : [
-        group("medium", shadow.advised),
+        group("advised", shadow.advised),
         group("none", shadow.not_advised),
-        ["Advice followed (a request at medium)", count(shadow.advice_followed), "-", "-"],
+        ["Advice followed (a request at the advised level)", count(shadow.advice_followed), "-", "-"],
         ["Shadow events", count(shadow.events), "-", "-"],
       ];
   table("breakdown-shadow", headers, lines);

@@ -44,6 +44,42 @@ fn the_edge_values_give_the_advice() {
     );
 }
 
+/// Low: 20 tasks, 1.00 USD, 30% rework. The current level has 5 tasks, `cost` USD, 20% rework.
+fn low_edge(current: Effort, cost: f64) -> EffortStats {
+    EffortStats {
+        written_ms: NOW,
+        all: vec![
+            level(Effort::Low, 20, 1.0, 0.3),
+            level(current, 5, cost, 0.2),
+        ],
+        repos: Vec::new(),
+    }
+}
+
+#[test]
+fn medium_gets_the_advice_low() {
+    let advice = reason(&low_edge(Effort::Medium, 1.5), Effort::Medium);
+    assert_eq!(
+        advice,
+        Ok(Advice {
+            from: Effort::Medium,
+            to: Effort::Low,
+            cost_ratio: 1.5
+        })
+    );
+    let small = reason(&low_edge(Effort::Medium, 1.4), Effort::Medium);
+    assert_eq!(small, Err(NoAdvice::SmallSaving));
+}
+
+#[test]
+fn each_level_advises_the_next_level_below() {
+    assert_eq!(advised_for(Effort::Max), Some(Effort::Xhigh));
+    assert_eq!(advised_for(Effort::Xhigh), Some(Effort::High));
+    assert_eq!(advised_for(Effort::High), Some(Effort::Medium));
+    assert_eq!(advised_for(Effort::Medium), Some(Effort::Low));
+    assert_eq!(advised_for(Effort::Low), None);
+}
+
 #[test]
 fn each_threshold_one_step_past_its_edge_gives_no_advice() {
     let few_medium = reason(&edge(19, 5, 1.5, 0.3), Effort::High);
@@ -65,10 +101,9 @@ fn numbers_of_7_days_give_advice_and_older_numbers_do_not() {
 }
 
 #[test]
-fn medium_low_and_unknown_levels_give_no_advice() {
+fn low_and_unknown_levels_give_no_advice() {
     let stats = edge(20, 5, 1.5, 0.3);
-    assert_eq!(reason(&stats, Effort::Medium), Err(NoAdvice::NotHigh));
-    assert_eq!(reason(&stats, Effort::Low), Err(NoAdvice::NotHigh));
+    assert_eq!(reason(&stats, Effort::Low), Err(NoAdvice::AlreadyLowest));
     let none = advise(None, Some(&stats), None, NOW);
     assert_eq!(none, Err(NoAdvice::NoEffort));
 }
