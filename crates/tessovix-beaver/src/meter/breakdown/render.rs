@@ -198,19 +198,19 @@ fn shadow_lines(out: &mut String, shadow: Option<&ShadowRow>) {
     };
     let _ = writeln!(
         out,
-        "\neffort advice (shadow), passed tasks at high effort or more"
+        "\neffort advice (shadow), passed tasks at a level that has a lower level"
     );
     let _ = writeln!(
         out,
         "{:<18}{:>8}{:>12}{:>13}",
         "advice", "passed", "median", "with signal"
     );
-    for (name, group) in [("medium", &shadow.advised), ("none", &shadow.not_advised)] {
+    for (name, group) in [("advised", &shadow.advised), ("none", &shadow.not_advised)] {
         shadow_group(out, name, group);
     }
     let _ = writeln!(
         out,
-        "  advice followed: {} (advised tasks with a request at medium), shadow events: {}",
+        "  advice followed: {} (advised tasks with a request at the advised level), shadow events: {}",
         shadow.advice_followed, shadow.events
     );
     let _ = writeln!(out, "NOTE: {SHADOW_NOTE}");

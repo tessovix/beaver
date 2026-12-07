@@ -8,12 +8,12 @@ use serde::Serialize;
 use super::effort::{Effort, EffortRow, by_effort};
 use super::{GitData, Task, median};
 use crate::profile::salted_hash;
-use crate::saver::{EffortStats, LevelStats, RepoStats, ShadowEvent};
+use crate::saver::{
+    EffortStats, LevelStats, RepoStats, ShadowEvent, ShadowSummary, advised_for, summarize_shadow,
+};
 
 /// A shadow event can come this many milliseconds before the first prompt line of its task.
 pub(super) const SLACK_MS: u64 = 10_000;
-/// The level that the saver advises.
-const ADVISED: Effort = Effort::Medium;
 
 /// What the breakdown needs for the effort saver.
 pub(in crate::meter) struct Saver<'a> {
@@ -40,12 +40,14 @@ pub(in crate::meter) struct ShadowGroup {
 pub(in crate::meter) struct ShadowRow {
     /// Shadow events of the period.
     pub(in crate::meter) events: u64,
-    /// Tasks at high effort or more with the advice "medium".
+    /// Tasks at a level that has a lower level, with an advice.
     pub(in crate::meter) advised: ShadowGroup,
-    /// Tasks at high effort or more with no advice.
+    /// Tasks at a level that has a lower level, with no advice.
     pub(in crate::meter) not_advised: ShadowGroup,
-    /// Advised tasks with a request at the advised level.
+    /// Advised tasks with a request at the advised level of their event.
     pub(in crate::meter) advice_followed: u64,
+    /// All events of the period, counted by outcome.
+    pub(in crate::meter) shadow_summary: ShadowSummary,
 }
 
 /// The numbers for the hook: the levels of all repositories and of each repository. `groups`:
@@ -123,16 +125,15 @@ pub(super) fn join(
         else {
             continue;
         };
-        if !event.current.is_some_and(|effort| effort > ADVISED) {
+        if event.current.and_then(advised_for).is_none() {
             continue;
         }
         match event.advised {
-            Some(ADVISED) => {
+            Some(target) => {
                 advised.push((task.cost, *signal));
-                followed += u64::from(task.efforts[ADVISED.index()].is_some());
+                followed += u64::from(task.efforts[target.index()].is_some());
             }
             None => plain.push((task.cost, *signal)),
-            Some(_) => {}
         }
     }
     Some(ShadowRow {
@@ -140,6 +141,7 @@ pub(super) fn join(
         advised: group(advised, priced),
         not_advised: group(plain, priced),
         advice_followed: followed,
+        shadow_summary: summarize_shadow(saver.events),
     })
 }
 

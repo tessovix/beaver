@@ -46,7 +46,7 @@ fn kind(notice: Option<Notice>) -> Option<Kind> {
 
 #[test]
 fn below_the_threshold_gives_no_notice() {
-    let got = decide(&snapshot(149_999, 1000), &state(0), &config(), NOW);
+    let got = decide(&snapshot(119_999, 1000), &state(0), &config(), NOW);
     assert_eq!(got, None);
 }
 
@@ -139,7 +139,7 @@ fn notice_b_needs_100k_tokens_and_more_than_5_minutes() {
         None
     );
     assert_eq!(
-        decide(&snapshot(120_000, 5 * MINUTE_MS), &state(0), &config(), NOW),
+        decide(&snapshot(100_000, 5 * MINUTE_MS), &state(0), &config(), NOW),
         None
     );
 }

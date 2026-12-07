@@ -7,7 +7,7 @@ pub const NUDGE_VAR: &str = "BEAVER_NUDGE";
 /// The variable that sets the size of a big context, in tokens.
 pub const TOKENS_VAR: &str = "BEAVER_NUDGE_TOKENS";
 /// The size of a big context in tokens when no variable sets it.
-pub const DEFAULT_THRESHOLD: u64 = 150_000;
+pub const DEFAULT_THRESHOLD: u64 = 120_000;
 const MIN_THRESHOLD: u64 = 20_000;
 const MAX_THRESHOLD: u64 = 900_000;
 
