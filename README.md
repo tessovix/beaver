@@ -409,7 +409,7 @@ path, or reply text. `beaver report` shows the totals.
 The plugin has a hook that runs when you send a prompt in Claude Code. Before a costly turn, it
 shows you one short notice. Only you see it. The model does not.
 
-- **Big context:** the chat holds 150 000 tokens or more. Each reply reads all of them again.
+- **Big context:** the chat holds 120 000 tokens or more. Each reply reads all of them again.
   The notice suggests `/clear` for a new topic, or `/compact` for the same topic. It shows again
   only after 50 000 more tokens, or after a reset.
 - **Cold cache:** you paused for more than 5 minutes, and the chat holds 100 000 tokens or more.
@@ -429,7 +429,7 @@ setting. `beaver nudge on` turns it on again.
 | Variable | Meaning |
 | --- | --- |
 | `BEAVER_NUDGE` | `0` turns the notice off. `1` turns it on |
-| `BEAVER_NUDGE_TOKENS` | The size of a big context, from 20 000 to 900 000 (default 150 000) |
+| `BEAVER_NUDGE_TOKENS` | The size of a big context, from 20 000 to 900 000 (default 120 000) |
 
 ## Effort advice (shadow mode)
 
