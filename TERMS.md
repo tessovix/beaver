@@ -1,6 +1,6 @@
 # Beaver terms of use
 
-Beaver 0.0.6, in development. Last updated 2026-12-05.
+Beaver 0.0.7, in development. Last updated 2026-12-07.
 
 These terms tell you your responsibilities and the limits of the Beaver project when you use
 Beaver. By your use of Beaver, you accept them.
