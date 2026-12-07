@@ -8,7 +8,9 @@ use serde::Serialize;
 use super::effort::{Effort, EffortRow, by_effort};
 use super::{GitData, Task, median};
 use crate::profile::salted_hash;
-use crate::saver::{EffortStats, LevelStats, RepoStats, ShadowEvent, advised_for};
+use crate::saver::{
+    EffortStats, LevelStats, RepoStats, ShadowEvent, ShadowSummary, advised_for, summarize_shadow,
+};
 
 /// A shadow event can come this many milliseconds before the first prompt line of its task.
 pub(super) const SLACK_MS: u64 = 10_000;
@@ -44,6 +46,8 @@ pub(in crate::meter) struct ShadowRow {
     pub(in crate::meter) not_advised: ShadowGroup,
     /// Advised tasks with a request at the advised level of their event.
     pub(in crate::meter) advice_followed: u64,
+    /// All events of the period, counted by outcome.
+    pub(in crate::meter) shadow_summary: ShadowSummary,
 }
 
 /// The numbers for the hook: the levels of all repositories and of each repository. `groups`:
@@ -137,6 +141,7 @@ pub(super) fn join(
         advised: group(advised, priced),
         not_advised: group(plain, priced),
         advice_followed: followed,
+        shadow_summary: summarize_shadow(saver.events),
     })
 }
 

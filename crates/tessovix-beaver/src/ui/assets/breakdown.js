@@ -99,6 +99,15 @@ function showEffort(report) {
   table("breakdown-effort", headers, lines);
 }
 
+// Counts such as "Medium ×2, Low ×1", or "none".
+const outcomeText = (counts) => {
+  const parts = Object.entries(counts).map(([name, n]) => `${name} ×${count(n)}`);
+  return parts.length === 0 ? "none" : parts.join(", ");
+};
+
+const shadowSummaryText = (summary) =>
+  `Shadow outcomes: ${count(summary.total)} events — advice: ${outcomeText(summary.advised)} — no advice: ${outcomeText(summary.no_advice)}`;
+
 function showEffortShadow(report) {
   const shadow = report.detail?.tasks?.effort_shadow;
   const headers = ["Advice (shadow)", "Passed tasks at a level that has a lower level", "Median cost of a passed task", "Passed tasks with a rework signal"];
@@ -117,6 +126,7 @@ function showEffortShadow(report) {
         ["Shadow events", count(shadow.events), "-", "-"],
       ];
   table("breakdown-shadow", headers, lines);
+  byId("breakdown-shadow-summary").textContent = shadow ? shadowSummaryText(shadow.shadow_summary) : "";
 }
 
 // The number of the newest request. An older reply does not change the page.

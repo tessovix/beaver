@@ -7,6 +7,7 @@
 mod config;
 mod effort;
 mod files;
+mod summary;
 
 #[cfg(test)]
 mod tests;
@@ -20,3 +21,4 @@ pub use files::{
     MAX_REPOS, MAX_SHADOW_BYTES, MAX_SHADOW_LINES, append_shadow, load_stats, read_shadow,
     save_stats, shadow_path, stats_path,
 };
+pub use summary::{ShadowSummary, summarize_shadow};

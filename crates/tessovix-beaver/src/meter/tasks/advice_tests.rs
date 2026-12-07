@@ -149,5 +149,7 @@ fn the_report_shows_the_shadow_rows_or_not_available() {
     let shadow = &json["detail"]["tasks"]["effort_shadow"];
     assert_eq!(shadow["advised"]["passed"], 1);
     assert_eq!(shadow["advice_followed"], 1);
+    assert_eq!(shadow["shadow_summary"]["total"], 1);
+    assert_eq!(shadow["shadow_summary"]["advised"]["medium"], 1);
     assert!(!text.contains(ROOT) && !text.contains(SALT));
 }
