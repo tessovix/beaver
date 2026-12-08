@@ -412,7 +412,7 @@ shows you one short notice. Only you see it. The model does not.
 - **Big context:** the chat holds 120 000 tokens or more. Each reply reads all of them again.
   The notice suggests `/clear` for a new topic, or `/compact` for the same topic. It shows again
   only after 50 000 more tokens, or after a reset.
-- **Cold cache:** you paused for more than 5 minutes, and the chat holds 100 000 tokens or more.
+- **Cold cache:** you paused longer than the cache lives (5 minutes, or 1 hour if Claude Code writes a 1 hour cache), and the chat holds 100 000 tokens or more.
   The next prompt rewrites the cache. The notice gives an estimate of that cost. It shows one time
   for each pause.
 

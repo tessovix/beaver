@@ -3,16 +3,17 @@
 //! - Notice `Big`: the prompt has the threshold tokens or more. After a notice, it shows again
 //!   only if the context grew by 50 000 tokens, or after a reset (the prompt is below 50% of the
 //!   level of the last notice).
-//! - Notice `Cold`: the last reply is more than 5 minutes old and the prompt has 100 000 tokens
-//!   or more. It shows once for each pause, keyed by the time of the last reply.
+//! - Notice `Cold`: the last reply is older than the cache lifetime and the prompt has 100 000
+//!   tokens or more. The lifetime is 1 hour if the last cache write was a 1 hour write, else 5
+//!   minutes. It shows once for each pause, keyed by the time of the last reply.
 //! - `Cold` wins over `Big`. The user never sees both in one turn.
 
 use serde::{Deserialize, Serialize};
 
 use super::config::Config;
+use crate::meter::CacheTtl;
 use crate::price::Price;
 
-const COLD_AFTER_MS: u64 = 5 * 60_000;
 const COLD_MIN_TOKENS: u64 = 100_000;
 const REGROW_TOKENS: u64 = 50_000;
 const ROUND_TOKENS: u64 = 10_000;
@@ -27,6 +28,8 @@ pub struct Snapshot {
     pub prompt_tokens: u64,
     /// The price row of the model of the reply, if the table has one.
     pub price: Option<Price>,
+    /// The lifetime of the cache of the session.
+    pub cache_ttl: CacheTtl,
 }
 
 /// What the hook remembers of one session. A value of 0 means none.
@@ -77,7 +80,10 @@ pub fn decide(
     }
     let tokens = snapshot.prompt_tokens;
     let pause_ms = now_ms.saturating_sub(snapshot.ts_ms);
-    if pause_ms > COLD_AFTER_MS && tokens >= COLD_MIN_TOKENS && state.pause_key != snapshot.ts_ms {
+    if pause_ms > snapshot.cache_ttl.ms()
+        && tokens >= COLD_MIN_TOKENS
+        && state.pause_key != snapshot.ts_ms
+    {
         return Some(Notice {
             kind: Kind::Cold,
             text: cold_text(snapshot, pause_ms),
@@ -137,7 +143,7 @@ fn cold_text(snapshot: &Snapshot, pause_ms: u64) -> String {
     let tokens = snapshot.prompt_tokens;
     let cost = snapshot
         .price
-        .map(|p| tokens as f64 * (p.cache_write - p.cache_read) / 1_000_000.0)
+        .map(|p| tokens as f64 * (snapshot.cache_ttl.write_price(&p) - p.cache_read) / 1_000_000.0)
         .filter(|usd| usd.is_finite() && *usd >= 0.0)
         .map_or_else(String::new, |usd| format!(" (about ${usd:.2})"));
     format!(

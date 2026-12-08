@@ -11,6 +11,7 @@ use super::store::{
 };
 use super::tail::{TAIL_BYTES, last_in, read_tail};
 use super::*;
+use crate::meter::CacheTtl;
 use crate::meter::time::format_utc;
 use crate::price::Price;
 
@@ -30,6 +31,7 @@ fn snapshot(tokens: u64, age_ms: u64) -> Snapshot {
         ts_ms: NOW - age_ms,
         prompt_tokens: tokens,
         price: Some(Price::flat([3.0, 0.3, 3.75, 15.0])),
+        cache_ttl: CacheTtl::FiveMinutes,
     }
 }
 
