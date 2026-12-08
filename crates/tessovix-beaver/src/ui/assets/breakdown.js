@@ -99,14 +99,29 @@ function showEffort(report) {
   table("breakdown-effort", headers, lines);
 }
 
-// Counts such as "Medium ×2, Low ×1", or "none".
-const outcomeText = (counts) => {
-  const parts = Object.entries(counts).map(([name, n]) => `${name} ×${count(n)}`);
+// The text of each reason for no advice. An unknown reason shows its name.
+const NO_ADVICE_TEXT = {
+  no_effort: "no effort level in the chat",
+  already_lowest: "already the lowest level",
+  no_stats: "no numbers for this level",
+  old_stats: "numbers older than 7 days",
+  few_current_tasks: "too few tasks at this level",
+  no_cost: "no price",
+  small_saving: "small saving",
+  more_rework: "more rework at the lower level",
+};
+
+// Counts such as "medium ×2, low ×1", or "none".
+const outcomeText = (counts, text = {}) => {
+  const parts = Object.entries(counts).map(([name, n]) => `${text[name] ?? name} ×${count(n)}`);
   return parts.length === 0 ? "none" : parts.join(", ");
 };
 
-const shadowSummaryText = (summary) =>
-  `Shadow outcomes: ${count(summary.total)} events — advice: ${outcomeText(summary.advised)} — no advice: ${outcomeText(summary.no_advice)}`;
+const shadowSummaryText = (summary) => {
+  const untested = summary.untested ? ` (untested ×${count(summary.untested)})` : "";
+  const advice = `${outcomeText(summary.advised)}${untested}`;
+  return `Shadow outcomes: ${count(summary.total)} events — advice: ${advice} — no advice: ${outcomeText(summary.no_advice, NO_ADVICE_TEXT)}`;
+};
 
 function showEffortShadow(report) {
   const shadow = report.detail?.tasks?.effort_shadow;

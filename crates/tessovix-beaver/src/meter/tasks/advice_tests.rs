@@ -31,7 +31,8 @@ fn event(session: &str, ts_ms: u64, current: Effort, advised: Option<Effort>) ->
         session: salted_hash(SALT, session),
         current: Some(current),
         advised,
-        reason: advised.is_none().then_some(NoAdvice::FewMediumTasks),
+        reason: advised.is_none().then_some(NoAdvice::SmallSaving),
+        untested: false,
     }
 }
 

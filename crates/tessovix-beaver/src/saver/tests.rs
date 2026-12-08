@@ -39,7 +39,7 @@ fn the_edge_values_give_the_advice() {
         Ok(Advice {
             from: Effort::High,
             to: Effort::Medium,
-            cost_ratio: 1.5
+            cost_ratio: Some(1.5)
         })
     );
 }
@@ -64,7 +64,7 @@ fn medium_gets_the_advice_low() {
         Ok(Advice {
             from: Effort::Medium,
             to: Effort::Low,
-            cost_ratio: 1.5
+            cost_ratio: Some(1.5)
         })
     );
     let small = reason(&low_edge(Effort::Medium, 1.4), Effort::Medium);
@@ -82,14 +82,34 @@ fn each_level_advises_the_next_level_below() {
 
 #[test]
 fn each_threshold_one_step_past_its_edge_gives_no_advice() {
-    let few_medium = reason(&edge(19, 5, 1.5, 0.3), Effort::High);
-    assert_eq!(few_medium, Err(NoAdvice::FewMediumTasks));
     let few_high = reason(&edge(20, 4, 1.5, 0.3), Effort::High);
     assert_eq!(few_high, Err(NoAdvice::FewCurrentTasks));
     let small = reason(&edge(20, 5, 1.49, 0.3), Effort::High);
     assert_eq!(small, Err(NoAdvice::SmallSaving));
     let rework = reason(&edge(20, 5, 1.5, 0.31), Effort::High);
     assert_eq!(rework, Err(NoAdvice::MoreRework));
+}
+
+/// A medium-only user has no low tasks. The rule gives an untested advice, so that a test can
+/// measure the cost of the lower level.
+#[test]
+fn too_few_or_no_tasks_at_the_advised_level_give_an_untested_advice() {
+    let untested = Ok(Advice {
+        from: Effort::High,
+        to: Effort::Medium,
+        cost_ratio: None,
+    });
+    assert_eq!(reason(&edge(19, 5, 1.5, 0.3), Effort::High), untested);
+    let mut no_medium = edge(20, 5, 1.5, 0.3);
+    no_medium.all.remove(0);
+    assert_eq!(reason(&no_medium, Effort::High), untested);
+    // The checks of the current level stay.
+    assert_eq!(
+        reason(&edge(0, 4, 1.5, 0.3), Effort::High),
+        Err(NoAdvice::FewCurrentTasks)
+    );
+    let event = ShadowEvent::new(NOW, "s".to_owned(), Some(Effort::High), &untested);
+    assert!(event.untested && event.advised == Some(Effort::Medium));
 }
 
 #[test]
@@ -176,7 +196,7 @@ fn event(ts_ms: u64) -> ShadowEvent {
         ts_ms,
         "h".repeat(64),
         Some(Effort::High),
-        &Err(NoAdvice::FewMediumTasks),
+        &Err(NoAdvice::SmallSaving),
     )
 }
 
@@ -186,7 +206,7 @@ fn the_shadow_line_has_the_fields_and_null_for_no_advice() {
     assert_eq!(line["ts_ms"], 7);
     assert_eq!(line["current"], "high");
     assert!(line["advised"].is_null());
-    assert_eq!(line["reason"], "few_medium_tasks");
+    assert_eq!(line["reason"], "small_saving");
     let advised = ShadowEvent::new(
         1,
         "s".to_owned(),
@@ -196,6 +216,33 @@ fn the_shadow_line_has_the_fields_and_null_for_no_advice() {
     let advised = serde_json::to_value(advised).unwrap_or_default();
     assert_eq!(advised["advised"], "medium");
     assert!(advised["reason"].is_null());
+    assert!(advised.get("untested").is_none());
+    let untested = ShadowEvent::new(
+        1,
+        "s".to_owned(),
+        Some(Effort::High),
+        &reason(&edge(0, 5, 1.5, 0.3), Effort::High),
+    );
+    let untested = serde_json::to_value(untested).unwrap_or_default();
+    assert_eq!(untested["untested"], true);
+    let old = r#"{"ts_ms":1,"session":"s","current":"high","advised":"medium","reason":null}"#;
+    let old = serde_json::from_str::<ShadowEvent>(old).map(|event| event.untested);
+    assert_eq!(old.ok(), Some(false));
+}
+
+/// Lines of older builds with a removed reason are skipped; the other lines stay.
+#[test]
+fn the_shadow_file_skips_lines_with_a_removed_reason() {
+    let tmp = TempDir::new();
+    let path = shadow_path(&tmp.0);
+    let old = r#"{"ts_ms":1,"session":"s","current":"medium","advised":null,"reason":"few_medium_tasks"}"#;
+    let older =
+        r#"{"ts_ms":2,"session":"s","current":"medium","advised":null,"reason":"not_high"}"#;
+    let new = serde_json::to_string(&event(3)).unwrap_or_default();
+    std::fs::create_dir_all(&tmp.0).unwrap_or_default();
+    std::fs::write(&path, format!("{old}\n{older}\n{new}\n")).unwrap_or_default();
+    let times: Vec<u64> = read_shadow(&path).iter().map(|e| e.ts_ms).collect();
+    assert_eq!(times, vec![3]);
 }
 
 #[test]

@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::meter::Effort;
 
-/// The fewest passed tasks at the advised effort that the rule needs.
+/// The fewest passed tasks at the advised effort for a tested advice. With fewer, the advice is
+/// untested.
 pub const MIN_ADVISED_TASKS: u64 = 20;
 /// The fewest passed tasks at the current effort that the rule needs.
 pub const MIN_CURRENT_TASKS: u64 = 5;
@@ -85,7 +86,8 @@ pub struct Advice {
     /// The advised level.
     pub to: Effort,
     /// The median cost of the current level divided by the median cost of the advised level.
-    pub cost_ratio: f64,
+    /// `None`: an untested advice. The advised level has too few passed tasks to compare.
+    pub cost_ratio: Option<f64>,
 }
 
 /// Why the rule gives no advice.
@@ -96,12 +98,10 @@ pub enum NoAdvice {
     NoEffort,
     /// The current level is the lowest level, so no lower level exists.
     AlreadyLowest,
-    /// No numbers, or no numbers for the current level or for the advised level.
+    /// No numbers, or no numbers for the current level.
     NoStats,
     /// The numbers are older than 7 days.
     OldStats,
-    /// Too few passed tasks at the advised level.
-    FewMediumTasks,
     /// Too few passed tasks at the current level.
     FewCurrentTasks,
     /// A level has no cost.
@@ -125,6 +125,9 @@ pub struct ShadowEvent {
     pub advised: Option<Effort>,
     /// Why there is no advice. `None`: an advice.
     pub reason: Option<NoAdvice>,
+    /// True for an untested advice. Older records have no field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untested: bool,
 }
 
 impl ShadowEvent {
@@ -141,12 +144,16 @@ impl ShadowEvent {
             current,
             advised: result.as_ref().ok().map(|advice| advice.to),
             reason: result.as_ref().err().copied(),
+            untested: result
+                .as_ref()
+                .is_ok_and(|advice| advice.cost_ratio.is_none()),
         }
     }
 }
 
 /// The advice for a session at the level `current`. `repo` is the salted hash of the repository
-/// root of the session. A repository with no numbers uses the numbers of all repositories.
+/// root of the session. A repository with no numbers uses the numbers of all repositories. If the
+/// advised level has too few passed tasks, the advice is untested: only a test can show its cost.
 pub fn advise(
     current: Option<Effort>,
     stats: Option<&EffortStats>,
@@ -161,32 +168,35 @@ pub fn advise(
     }
     let levels = stats.levels_of(repo);
     let level = |effort| levels.iter().find(|stats| stats.effort == effort);
-    let (Some(medium), Some(high)) = (level(to), level(from)) else {
-        return Err(NoAdvice::NoStats);
-    };
-    if medium.passed < MIN_ADVISED_TASKS {
-        return Err(NoAdvice::FewMediumTasks);
-    }
-    if high.passed < MIN_CURRENT_TASKS {
+    let current = level(from).ok_or(NoAdvice::NoStats)?;
+    if current.passed < MIN_CURRENT_TASKS {
         return Err(NoAdvice::FewCurrentTasks);
     }
-    let (Some(medium_cost), Some(high_cost)) = (medium.median_cost_usd, high.median_cost_usd)
+    let Some(advised) = level(to).filter(|advised| advised.passed >= MIN_ADVISED_TASKS) else {
+        return Ok(Advice {
+            from,
+            to,
+            cost_ratio: None,
+        });
+    };
+    let (Some(advised_cost), Some(current_cost)) =
+        (advised.median_cost_usd, current.median_cost_usd)
     else {
         return Err(NoAdvice::NoCost);
     };
-    if medium_cost <= 0.0 {
+    if advised_cost <= 0.0 {
         return Err(NoAdvice::NoCost);
     }
-    let cost_ratio = high_cost / medium_cost;
+    let cost_ratio = current_cost / advised_cost;
     if cost_ratio + TOLERANCE < MIN_COST_RATIO {
         return Err(NoAdvice::SmallSaving);
     }
-    if medium.rework_share > high.rework_share + MAX_REWORK_RISE + TOLERANCE {
+    if advised.rework_share > current.rework_share + MAX_REWORK_RISE + TOLERANCE {
         return Err(NoAdvice::MoreRework);
     }
     Ok(Advice {
         from,
         to,
-        cost_ratio,
+        cost_ratio: Some(cost_ratio),
     })
 }

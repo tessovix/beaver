@@ -440,8 +440,12 @@ setting. `beaver nudge on` turns it on again.
 
 ## Effort advice (shadow mode)
 
-The same hook can compute an advice to use the medium reasoning effort when a high effort costs
-much more for the same result. It runs in shadow mode only: Beaver shows no advice.
+The same hook can compute an advice to use the next lower reasoning effort (for example, low
+instead of medium) when the current level costs much more for the same result. It runs in shadow
+mode only: Beaver shows no advice.
+
+The advice needs 5 or more passed tasks at the current level. If the lower level has fewer than
+20 passed tasks, the advice is "untested": no numbers show its cost yet, and only a test can.
 
 - `beaver meter --breakdown` saves the numbers of each effort level in the data directory
   (`effort-stats.json`): passed tasks, median cost, and rework share. It keeps a hash of each
