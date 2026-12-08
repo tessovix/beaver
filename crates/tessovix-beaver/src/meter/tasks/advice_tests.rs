@@ -32,6 +32,7 @@ fn event(session: &str, ts_ms: u64, current: Effort, advised: Option<Effort>) ->
         current: Some(current),
         advised,
         reason: advised.is_none().then_some(NoAdvice::FewMediumTasks),
+        untested: false,
     }
 }
 
