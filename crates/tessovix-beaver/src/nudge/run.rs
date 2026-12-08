@@ -62,6 +62,7 @@ pub fn run(stdin: impl Read, host: &Host) -> Option<String> {
         ts_ms: request.ts_ms,
         prompt_tokens: request.prompt_tokens,
         price,
+        cache_ttl: tail.cache_ttl(),
     };
     let state_file = state_path(data_dir);
     let mut states = load_states(&state_file);

@@ -47,7 +47,7 @@ pub use compare::{Compare, CompareError, to_json as compare_to_json, to_text as 
 pub use files::scan;
 pub use format::LogFormat;
 pub use history::history_path;
-pub use line::{MainRequest, main_request};
+pub use line::{CacheTtl, MainRequest, main_request};
 pub use locations::default_dirs;
 pub use render::{to_json, to_text};
 pub use rows::Summary;

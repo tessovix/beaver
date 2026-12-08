@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::meter::{Effort, MainRequest, main_request};
+use crate::meter::{CacheTtl, Effort, MainRequest, main_request};
 
 /// The most bytes that the reader takes from the end of the transcript.
 pub(super) const TAIL_BYTES: u64 = 512 * 1024;
@@ -25,6 +25,11 @@ impl Tail {
     /// The effort level of the last main request that has one.
     pub(super) fn last_effort(&self) -> Option<Effort> {
         last_effort_in(&self.bytes, self.is_cut)
+    }
+
+    /// The cache lifetime of the last main request that wrote cache tokens.
+    pub(super) fn cache_ttl(&self) -> CacheTtl {
+        last_cache_ttl_in(&self.bytes, self.is_cut)
     }
 }
 
@@ -62,4 +67,14 @@ pub(super) fn last_effort_in(bytes: &[u8], is_cut: bool) -> Option<Effort> {
         .rev()
         .filter_map(main_request)
         .find_map(|request| request.effort)
+}
+
+/// The cache lifetime of the last main request in `bytes` that wrote cache tokens. The default
+/// if none did.
+pub(super) fn last_cache_ttl_in(bytes: &[u8], is_cut: bool) -> CacheTtl {
+    lines(bytes, is_cut)
+        .rev()
+        .filter_map(main_request)
+        .find_map(|request| request.cache_ttl)
+        .unwrap_or_default()
 }

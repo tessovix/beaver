@@ -23,6 +23,8 @@ mod run_tests;
 mod shadow_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ttl_tests;
 
 pub use config::{
     Config, DEFAULT_THRESHOLD, NUDGE_VAR, NudgeSettings, Why, config_of, enabled_by, enabled_why,

@@ -410,11 +410,18 @@ The plugin has a hook that runs when you send a prompt in Claude Code. Before a 
 shows you one short notice. Only you see it. The model does not.
 
 - **Big context:** the chat holds 120 000 tokens or more. Each reply reads all of them again.
-  The notice suggests `/clear` for a new topic, or `/compact` for the same topic. It shows again
+  The notice suggests `/clear` for a new topic, or `/compact` for the same topic. It also names
+  the Claude Code setting `autoCompactWindow`: with a value such as `200000`, Claude Code
+  compacts on its own at that size, also on a model with a 1M token context. It shows again
   only after 50 000 more tokens, or after a reset.
-- **Cold cache:** you paused for more than 5 minutes, and the chat holds 100 000 tokens or more.
-  The next prompt rewrites the cache. The notice gives an estimate of that cost. It shows one time
-  for each pause.
+- **Cold cache:** you paused longer than the cache lives, and the chat holds 100 000 tokens or
+  more. The lifetime is 1 hour if the last cache write of the chat was a 1 hour write, else 5
+  minutes. The prompt rewrites the cache. The notice gives an estimate of that cost. It shows
+  one time for each pause.
+
+The hook runs after you send the prompt, so the cold notice cannot stop that cost. It tells you
+how to avoid the next one: before a long break, or when a usage limit stops the chat, run
+`/compact` while the cache is warm. Then the next prompt rewrites only the summary.
 
 **NOTE:** The hook reads only the token counts of the last lines of your own transcript, on your
 machine. It never reads your prompt. It does not change a file, and it never blocks a prompt.
