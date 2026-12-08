@@ -59,7 +59,8 @@ fn a_big_context_gives_notice_a_with_rounded_tokens() {
     assert_eq!(
         got.text,
         "Beaver: this chat holds about 180k tokens, and each reply reads all of them again. \
-         For a new topic, run /clear. For the same topic, run /compact."
+         For a new topic, run /clear. For the same topic, run /compact. To compact on its own \
+         sooner, set autoCompactWindow to 200000 in the Claude Code settings."
     );
 }
 

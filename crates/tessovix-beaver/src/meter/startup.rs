@@ -39,7 +39,8 @@ pub(super) use unused::UnusedMcp;
 /// Advice that the logs prove: it holds no number.
 const NOTE: &str = "The first request holds the fixed load of the agent: system prompt, tool \
      lists, skills, and instructions. Beaver does not change your files. To lower it, remove what \
-     you do not use, and keep instruction files short.";
+     you do not use, and keep instruction files short. In Claude Code, the connectors of claude.ai \
+     also load in each session: the setting disableClaudeAiConnectors stops them.";
 
 /// The startup numbers of one meter run.
 #[derive(Debug, Serialize)]
