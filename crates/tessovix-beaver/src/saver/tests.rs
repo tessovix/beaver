@@ -196,7 +196,7 @@ fn event(ts_ms: u64) -> ShadowEvent {
         ts_ms,
         "h".repeat(64),
         Some(Effort::High),
-        &Err(NoAdvice::FewMediumTasks),
+        &Err(NoAdvice::SmallSaving),
     )
 }
 
@@ -206,7 +206,7 @@ fn the_shadow_line_has_the_fields_and_null_for_no_advice() {
     assert_eq!(line["ts_ms"], 7);
     assert_eq!(line["current"], "high");
     assert!(line["advised"].is_null());
-    assert_eq!(line["reason"], "few_medium_tasks");
+    assert_eq!(line["reason"], "small_saving");
     let advised = ShadowEvent::new(
         1,
         "s".to_owned(),
@@ -228,6 +228,21 @@ fn the_shadow_line_has_the_fields_and_null_for_no_advice() {
     let old = r#"{"ts_ms":1,"session":"s","current":"high","advised":"medium","reason":null}"#;
     let old = serde_json::from_str::<ShadowEvent>(old).map(|event| event.untested);
     assert_eq!(old.ok(), Some(false));
+}
+
+/// Lines of older builds with a removed reason are skipped; the other lines stay.
+#[test]
+fn the_shadow_file_skips_lines_with_a_removed_reason() {
+    let tmp = TempDir::new();
+    let path = shadow_path(&tmp.0);
+    let old = r#"{"ts_ms":1,"session":"s","current":"medium","advised":null,"reason":"few_medium_tasks"}"#;
+    let older =
+        r#"{"ts_ms":2,"session":"s","current":"medium","advised":null,"reason":"not_high"}"#;
+    let new = serde_json::to_string(&event(3)).unwrap_or_default();
+    std::fs::create_dir_all(&tmp.0).unwrap_or_default();
+    std::fs::write(&path, format!("{old}\n{older}\n{new}\n")).unwrap_or_default();
+    let times: Vec<u64> = read_shadow(&path).iter().map(|e| e.ts_ms).collect();
+    assert_eq!(times, vec![3]);
 }
 
 #[test]

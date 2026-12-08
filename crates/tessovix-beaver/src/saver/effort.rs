@@ -102,9 +102,6 @@ pub enum NoAdvice {
     NoStats,
     /// The numbers are older than 7 days.
     OldStats,
-    /// Too few passed tasks at the advised level. Only old records have it: the rule now gives an
-    /// untested advice.
-    FewMediumTasks,
     /// Too few passed tasks at the current level.
     FewCurrentTasks,
     /// A level has no cost.
@@ -171,29 +168,30 @@ pub fn advise(
     }
     let levels = stats.levels_of(repo);
     let level = |effort| levels.iter().find(|stats| stats.effort == effort);
-    let high = level(from).ok_or(NoAdvice::NoStats)?;
-    if high.passed < MIN_CURRENT_TASKS {
+    let current = level(from).ok_or(NoAdvice::NoStats)?;
+    if current.passed < MIN_CURRENT_TASKS {
         return Err(NoAdvice::FewCurrentTasks);
     }
-    let Some(medium) = level(to).filter(|medium| medium.passed >= MIN_ADVISED_TASKS) else {
+    let Some(advised) = level(to).filter(|advised| advised.passed >= MIN_ADVISED_TASKS) else {
         return Ok(Advice {
             from,
             to,
             cost_ratio: None,
         });
     };
-    let (Some(medium_cost), Some(high_cost)) = (medium.median_cost_usd, high.median_cost_usd)
+    let (Some(advised_cost), Some(current_cost)) =
+        (advised.median_cost_usd, current.median_cost_usd)
     else {
         return Err(NoAdvice::NoCost);
     };
-    if medium_cost <= 0.0 {
+    if advised_cost <= 0.0 {
         return Err(NoAdvice::NoCost);
     }
-    let cost_ratio = high_cost / medium_cost;
+    let cost_ratio = current_cost / advised_cost;
     if cost_ratio + TOLERANCE < MIN_COST_RATIO {
         return Err(NoAdvice::SmallSaving);
     }
-    if medium.rework_share > high.rework_share + MAX_REWORK_RISE + TOLERANCE {
+    if advised.rework_share > current.rework_share + MAX_REWORK_RISE + TOLERANCE {
         return Err(NoAdvice::MoreRework);
     }
     Ok(Advice {

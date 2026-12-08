@@ -105,7 +105,6 @@ const NO_ADVICE_TEXT = {
   already_lowest: "already the lowest level",
   no_stats: "no numbers for this level",
   old_stats: "numbers older than 7 days",
-  few_medium_tasks: "too few tasks at the lower level (old records)",
   few_current_tasks: "too few tasks at this level",
   no_cost: "no price",
   small_saving: "small saving",
