@@ -103,8 +103,9 @@ fn a_gap_of_6_minutes_with_120k_gives_notice_b_with_the_cost() {
     // 120 000 * (3.75 - 0.30) / 1e6 = 0.414
     assert_eq!(
         got.text,
-        "Beaver: you paused 6 minutes, so the cache is cold. Your next prompt rewrites about \
-         120k tokens (about $0.41). For a new topic, run /clear first."
+        "Beaver: you paused 6 minutes, so the cache is cold. This prompt rewrites about 120k \
+         tokens (about $0.41). Before a long break or at a usage limit, run /compact while the \
+         cache is warm. For a new topic, run /clear."
     );
 }
 
@@ -155,7 +156,7 @@ fn no_price_row_leaves_out_the_dollar_part() {
     let got = decide(&paused, &state(0), &config(), NOW).unwrap();
     assert!(
         got.text
-            .contains("rewrites about 120k tokens. For a new topic")
+            .contains("rewrites about 120k tokens. Before a long break")
     );
     assert!(!got.text.contains('$'));
 }

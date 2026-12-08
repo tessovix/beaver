@@ -147,8 +147,9 @@ fn cold_text(snapshot: &Snapshot, pause_ms: u64) -> String {
         .filter(|usd| usd.is_finite() && *usd >= 0.0)
         .map_or_else(String::new, |usd| format!(" (about ${usd:.2})"));
     format!(
-        "Beaver: you paused {} minutes, so the cache is cold. Your next prompt rewrites about \
-         {}k tokens{cost}. For a new topic, run /clear first.",
+        "Beaver: you paused {} minutes, so the cache is cold. This prompt rewrites about {}k \
+         tokens{cost}. Before a long break or at a usage limit, run /compact while the cache is \
+         warm. For a new topic, run /clear.",
         pause_ms / MINUTE_MS,
         thousands(tokens)
     )
