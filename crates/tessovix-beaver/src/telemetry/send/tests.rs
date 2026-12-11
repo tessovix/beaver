@@ -301,6 +301,7 @@ fn the_body_is_the_compact_form_of_what_show_prints() {
         home: None,
         data: None,
         unix_seconds: NOW,
+        effort_mode: crate::saver::EffortMode::Shadow,
     });
     let pretty = serde_json::to_string_pretty(&payload).unwrap();
     let sent = body(&payload).unwrap();

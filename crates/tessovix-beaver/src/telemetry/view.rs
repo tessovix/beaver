@@ -5,6 +5,7 @@
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
+use super::savers::NoticeCounts;
 use crate::meter::Summary;
 
 /// The needed part of a meter summary.
@@ -27,6 +28,8 @@ pub(super) struct View {
     pub(super) startup: Option<Startup>,
     #[serde(default)]
     pub(super) unused_mcp: Option<UnusedMcp>,
+    #[serde(default)]
+    pub(super) nudges: Option<NoticeCounts>,
 }
 
 #[derive(Debug, Default, Deserialize)]

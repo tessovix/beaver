@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::bucket::{range, share};
 use super::payload::{Delegation, Machine, Payload};
+use super::savers::SaverFacts;
 use super::view::View;
 use super::week::iso_week;
 use super::*;
@@ -29,6 +30,7 @@ fn payload_of(summary: &Value) -> Value {
             passed: 3,
             failed: 1,
         },
+        savers: SaverFacts::default(),
     };
     serde_json::to_value(Payload::build(&view(summary), machine, NOW)).unwrap()
 }
@@ -87,6 +89,7 @@ fn the_payload_has_exactly_the_allowed_keys() {
             "models",
             "os",
             "plugins_enabled",
+            "savers",
             "schema",
             "startup_prompt_p50",
             "subagent_request_share",
@@ -113,7 +116,7 @@ fn the_payload_has_exactly_the_allowed_keys() {
 #[test]
 fn the_payload_holds_ranges_and_no_cost() {
     let payload = payload_of(&summary());
-    assert_eq!(payload["schema"], 1);
+    assert_eq!(payload["schema"], 2);
     assert_eq!(payload["week"], "2026-W49");
     assert_eq!(payload["agent"], "claude-code");
     assert_eq!(payload["beaver_version"], env!("CARGO_PKG_VERSION"));
@@ -411,6 +414,7 @@ fn a_real_summary_leaks_no_name_nor_path() {
         home: Some(&home),
         data: Some(&tmp.0),
         unix_seconds: NOW,
+        effort_mode: crate::saver::EffortMode::Shadow,
     });
     let value = serde_json::to_value(&payload).unwrap();
     let text = value.to_string();
@@ -445,6 +449,7 @@ fn no_log_directory_gives_an_empty_payload() {
         home: None,
         data: None,
         unix_seconds: NOW,
+        effort_mode: crate::saver::EffortMode::Shadow,
     });
     let value = serde_json::to_value(&payload).unwrap();
     assert_eq!(value["totals"]["requests"], 0);

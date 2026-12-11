@@ -8,11 +8,14 @@ mod ask;
 mod bucket;
 mod collect;
 mod payload;
+mod savers;
 mod send;
 mod switch;
 mod view;
 mod week;
 
+#[cfg(test)]
+mod savers_tests;
 #[cfg(test)]
 mod tests;
 
@@ -37,5 +40,5 @@ pub fn send_note() -> &'static str {
 
 /// One sentence that tells what the report holds.
 pub const SUMMARY: &str = "Beaver can share anonymous usage numbers: counts and ranges of \
-     requests, tokens, and built-in tools, with no prompt, no path, no id, and no name that you \
-     chose.";
+     requests, tokens, built-in tools, and Beaver savers, with no prompt, no path, no id, and no \
+     name that you chose.";

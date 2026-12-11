@@ -47,6 +47,9 @@ pub struct SessionState {
     /// The last change of this entry. The cap of the state file uses it.
     #[serde(default)]
     pub updated_ms: u64,
+    /// True if the session has seen the advice line of the effort A/B test.
+    #[serde(default)]
+    pub effort_shown: bool,
 }
 
 /// The kind of a notice.
@@ -131,6 +134,7 @@ pub fn next_state(
                 state.pause_key
             },
             updated_ms: now_ms,
+            ..*state
         },
         None if state.tokens > 0 && is_reset(state.tokens, tokens) => SessionState {
             tokens: 0,
@@ -185,5 +189,10 @@ pub(super) fn round_tokens(tokens: u64) -> u64 {
 
 /// The one JSON object that the hook prints. Only the user sees `systemMessage`.
 pub fn output(notice: &Notice) -> String {
-    serde_json::json!({ "systemMessage": notice.text }).to_string()
+    output_lines(&[notice.text.as_str()])
+}
+
+/// The one JSON object for one or more lines. The lines go in one `systemMessage`, one on each line.
+pub fn output_lines(lines: &[&str]) -> String {
+    serde_json::json!({ "systemMessage": lines.join("\n") }).to_string()
 }

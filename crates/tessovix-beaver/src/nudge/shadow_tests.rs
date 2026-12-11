@@ -17,9 +17,9 @@ use crate::saver::{
 };
 use crate::settings::settings_path;
 
-const SESSION: &str = "SESSION-MARKER-c4d1";
+pub(super) const SESSION: &str = "SESSION-MARKER-c4d1";
 const REPLY_SECS: u64 = 1_800_000_000;
-const NOW_MS: u64 = (REPLY_SECS + 60) * 1000;
+pub(super) const NOW_MS: u64 = (REPLY_SECS + 60) * 1000;
 
 /// A main request line at `secs` with `tokens` cache reads and the `effort` field.
 fn reply(secs: u64, tokens: u64, effort: Value) -> String {
@@ -52,15 +52,15 @@ fn no_env(_: &str) -> Option<String> {
     None
 }
 
-struct Fixture {
-    base: PathBuf,
+pub(super) struct Fixture {
+    pub(super) base: PathBuf,
     root: PathBuf,
-    data: PathBuf,
+    pub(super) data: PathBuf,
     transcript: PathBuf,
 }
 
 impl Fixture {
-    fn new(tokens: u64, effort: Value) -> Self {
+    pub(super) fn new(tokens: u64, effort: Value) -> Self {
         let base = std::env::temp_dir().join(format!("beaver-shadow-{}", uuid::Uuid::new_v4()));
         let root = base.join("projects");
         std::fs::create_dir_all(root.join("p")).unwrap();
@@ -74,7 +74,7 @@ impl Fixture {
         }
     }
 
-    fn host(&self) -> Host<'static> {
+    pub(super) fn host(&self) -> Host<'static> {
         Host {
             roots: vec![self.root.clone()],
             settings_file: None,
@@ -85,13 +85,13 @@ impl Fixture {
         }
     }
 
-    fn stdin(&self, cwd: &str) -> String {
+    pub(super) fn stdin(&self, cwd: &str) -> String {
         json!({"session_id": SESSION, "transcript_path": self.transcript, "cwd": cwd,
             "prompt": "PROMPT"})
         .to_string()
     }
 
-    fn shadow(&self) -> Vec<crate::saver::ShadowEvent> {
+    pub(super) fn shadow(&self) -> Vec<crate::saver::ShadowEvent> {
         read_shadow(&shadow_path(&self.data))
     }
 }
@@ -102,7 +102,7 @@ impl Drop for Fixture {
     }
 }
 
-fn level(effort: Effort, passed: u64, cost: f64) -> LevelStats {
+pub(super) fn level(effort: Effort, passed: u64, cost: f64) -> LevelStats {
     LevelStats {
         effort,
         passed,
@@ -112,7 +112,7 @@ fn level(effort: Effort, passed: u64, cost: f64) -> LevelStats {
 }
 
 /// Numbers that advise medium for high.
-fn advising() -> Vec<LevelStats> {
+pub(super) fn advising() -> Vec<LevelStats> {
     vec![level(Effort::Medium, 30, 1.0), level(Effort::High, 10, 3.0)]
 }
 

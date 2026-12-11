@@ -128,6 +128,12 @@ pub struct ShadowEvent {
     /// True for an untested advice. Older records have no field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub untested: bool,
+    /// The arm of the session in the A/B test. Records of other modes have no field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arm: Option<super::Arm>,
+    /// True if the hook showed the advice line in this run. Older records have no field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
 }
 
 impl ShadowEvent {
@@ -147,6 +153,17 @@ impl ShadowEvent {
             untested: result
                 .as_ref()
                 .is_ok_and(|advice| advice.cost_ratio.is_none()),
+            arm: None,
+            shown: false,
+        }
+    }
+
+    /// The same event with the arm of the A/B test and the result of the display.
+    pub fn with_arm(self, arm: super::Arm, shown: bool) -> Self {
+        Self {
+            arm: Some(arm),
+            shown,
+            ..self
         }
     }
 }

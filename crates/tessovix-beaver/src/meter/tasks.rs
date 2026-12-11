@@ -10,12 +10,14 @@ use serde::Serialize;
 use super::collect::Records;
 use crate::price::Prices;
 use crate::saver::EffortStats;
+use ab::{AbRow, join_ab};
 use advice::{Saver, ShadowRow, join, stats_of};
 use effort::{EffortRow, LEVELS, by_effort};
 use events::events;
 use rework::{edit_index, rework_flags};
 use split::walk;
 
+pub(super) mod ab;
 pub(super) mod advice;
 pub(super) mod effort;
 mod events;
@@ -23,6 +25,8 @@ pub(super) mod git;
 mod rework;
 mod split;
 
+#[cfg(test)]
+mod ab_tests;
 #[cfg(test)]
 mod advice_tests;
 #[cfg(test)]
@@ -92,6 +96,8 @@ pub(super) struct TaskRow {
     pub(super) by_effort: Vec<EffortRow>,
     /// The shadow events of the effort saver joined with the tasks. `None`: no event.
     pub(super) effort_shadow: Option<ShadowRow>,
+    /// The A/B test of the effort advice. `None`: no event with an arm.
+    pub(super) effort_ab: Option<AbRow>,
 }
 
 /// One event of a session in a repository.
@@ -120,6 +126,8 @@ struct Task {
     requests: u64,
     cost: f64,
     signals: u64,
+    /// The failure loops of the task. They also count in `signals`.
+    failure_loops: u64,
     /// The cost of the requests of each effort level. `None`: no request of that level.
     efforts: [Option<f64>; LEVELS],
     output_tokens: u64,
@@ -165,10 +173,14 @@ pub(super) fn summarize(
         let (Some(commits), Some(flags)) = (git.commits.get(root), rework.get(root)) else {
             continue;
         };
-        let start = sums.passed.len();
+        let (start, start_open) = (sums.passed.len(), sums.no_commit.len());
         walk(&list, commits, flags, &mut sums);
+        let group = keys.len();
         for (task, _) in sums.passed.iter_mut().skip(start) {
-            task.group = keys.len();
+            task.group = group;
+        }
+        for task in sums.no_commit.iter_mut().skip(start_open) {
+            task.group = group;
         }
         keys.push((session, root));
     }
@@ -196,6 +208,8 @@ fn row(
         .collect();
     let stats = saver.map(|saver| stats_of(&signals, keys, git, saver, sums.priced));
     let effort_shadow = saver.and_then(|saver| join(&signals, keys, saver, sums.priced));
+    let effort_ab =
+        saver.and_then(|saver| join_ab(&signals, &sums.no_commit, keys, saver, sums.priced));
     let mut costs: Vec<f64> = sums.passed.iter().map(|(task, _)| task.cost).collect();
     costs.sort_by(f64::total_cmp);
     let passed = costs.len() as u64;
@@ -220,6 +234,7 @@ fn row(
         cwds_without_git_data: git.without_data,
         by_effort: by_effort(&signals, &sums.no_commit, sums.priced),
         effort_shadow,
+        effort_ab,
     };
     Summary { row, stats }
 }

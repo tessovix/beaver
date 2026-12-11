@@ -33,6 +33,8 @@ fn event(session: &str, ts_ms: u64, current: Effort, advised: Option<Effort>) ->
         advised,
         reason: advised.is_none().then_some(NoAdvice::SmallSaving),
         untested: false,
+        arm: None,
+        shown: false,
     }
 }
 
@@ -61,6 +63,7 @@ fn run(events: &[ShadowEvent]) -> Summary {
         salt: SALT,
         events,
         now_ms: NOW,
+        ab_started_ms: None,
     };
     let commits = vec![commit(ms(11, 0), &[], Subject::Feat)];
     summarize(

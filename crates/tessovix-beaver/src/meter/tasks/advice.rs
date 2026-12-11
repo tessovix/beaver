@@ -23,6 +23,8 @@ pub(in crate::meter) struct Saver<'a> {
     pub(in crate::meter) events: &'a [ShadowEvent],
     /// The time now, in Unix milliseconds.
     pub(in crate::meter) now_ms: u64,
+    /// The time of the first event with an arm, in Unix milliseconds. It can be before the period.
+    pub(in crate::meter) ab_started_ms: Option<u64>,
 }
 
 /// The passed tasks of one group of the shadow comparison.
@@ -105,24 +107,11 @@ pub(super) fn join(
     if saver.events.is_empty() {
         return None;
     }
-    let mut by_session: HashMap<&str, Vec<&ShadowEvent>> = HashMap::new();
-    for event in saver.events {
-        by_session.entry(&event.session).or_default().push(event);
-    }
-    for list in by_session.values_mut() {
-        list.sort_by_key(|event| event.ts_ms);
-    }
-    let hashes: Vec<String> = groups
-        .iter()
-        .map(|(session, _)| salted_hash(saver.salt, session))
-        .collect();
+    let by_session = by_session(saver.events.iter());
+    let hashes = session_hashes(groups, saver.salt);
     let (mut advised, mut plain, mut followed) = (Vec::new(), Vec::new(), 0);
     for (task, signal) in passed {
-        let Some(event) = hashes
-            .get(task.group)
-            .and_then(|hash| by_session.get(hash.as_str()))
-            .and_then(|list| first_in(list, task))
-        else {
+        let Some(event) = event_of(task, &hashes, &by_session) else {
             continue;
         };
         if event.current.and_then(advised_for).is_none() {
@@ -143,6 +132,40 @@ pub(super) fn join(
         advice_followed: followed,
         shadow_summary: summarize_shadow(saver.events),
     })
+}
+
+/// The events by session hash, each list with the oldest event first.
+pub(super) fn by_session<'a>(
+    events: impl Iterator<Item = &'a ShadowEvent>,
+) -> HashMap<&'a str, Vec<&'a ShadowEvent>> {
+    let mut by_session: HashMap<&str, Vec<&ShadowEvent>> = HashMap::new();
+    for event in events {
+        by_session.entry(&event.session).or_default().push(event);
+    }
+    for list in by_session.values_mut() {
+        list.sort_by_key(|event| event.ts_ms);
+    }
+    by_session
+}
+
+/// The salted hash of the session of each task group.
+pub(super) fn session_hashes(groups: &[(&str, usize)], salt: &str) -> Vec<String> {
+    groups
+        .iter()
+        .map(|(session, _)| salted_hash(salt, session))
+        .collect()
+}
+
+/// The event of a task: the first event of its session in the time of the task.
+pub(super) fn event_of<'a>(
+    task: &Task,
+    hashes: &[String],
+    by_session: &HashMap<&str, Vec<&'a ShadowEvent>>,
+) -> Option<&'a ShadowEvent> {
+    hashes
+        .get(task.group)
+        .and_then(|hash| by_session.get(hash.as_str()))
+        .and_then(|list| first_in(list, task))
 }
 
 /// The first event of the session in the time of the task.

@@ -18,6 +18,16 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+/// The mode of the effort saver. A settings file that Beaver cannot read gives the default.
+fn effort_mode() -> crate::saver::EffortMode {
+    settings_file()
+        .ok()
+        .and_then(|path| Settings::load(&path).ok())
+        .unwrap_or_default()
+        .saver
+        .effort
+}
+
 /// The next payload, as it is now. It reads local files only.
 fn next_payload() -> telemetry::Payload {
     let home = crate::meter::home_dir();
@@ -27,6 +37,7 @@ fn next_payload() -> telemetry::Payload {
         home: home.as_deref(),
         data: data.as_deref(),
         unix_seconds: jiff::Timestamp::now().as_second(),
+        effort_mode: effort_mode(),
     })
 }
 

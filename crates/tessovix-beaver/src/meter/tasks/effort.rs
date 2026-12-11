@@ -37,6 +37,11 @@ impl Effort {
             .and_then(|index| Self::ALL.get(index).copied())
     }
 
+    /// The name of the level, as in the log: "low" to "max".
+    pub fn name(self) -> &'static str {
+        NAMES[self.index()]
+    }
+
     pub(super) fn index(self) -> usize {
         self as usize
     }

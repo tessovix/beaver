@@ -13,7 +13,7 @@ const CI_VAR: &str = "CI";
 
 /// The version of the question that Beaver asks. Raise it when the fields that are sent change:
 /// Beaver then asks again, also a user who said no.
-pub const QUESTION_VERSION: u32 = 1;
+pub const QUESTION_VERSION: u32 = 2;
 
 /// The answer of the user to the question about the usage report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

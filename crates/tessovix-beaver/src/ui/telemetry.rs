@@ -71,6 +71,7 @@ async fn show(State(state): State<TelemetryState>) -> Result<Json<Reply>, Failur
             home: home.as_deref(),
             data: machine.data_dir.as_deref(),
             unix_seconds,
+            effort_mode: settings.saver.effort,
         });
         Ok(Json(Reply {
             enabled: why.is_enabled(),
