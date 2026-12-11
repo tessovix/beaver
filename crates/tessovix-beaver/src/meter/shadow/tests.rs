@@ -8,7 +8,7 @@ use super::super::render::{to_json, to_text};
 use super::super::rows::Summary;
 use super::super::summary::summarize;
 use super::super::tests::{assistant, collect};
-use super::shadow_with;
+use super::{HINT_MIN_SHARE, HINT_MIN_USD, SHADOW_HINT, hint_for, shadow_with};
 use crate::price::Prices;
 
 fn close(a: f64, b: f64) -> bool {
@@ -154,4 +154,48 @@ fn the_text_and_the_json_show_the_shadow_and_the_note() {
     let none = summary(&[assistant("s1", "m1", "claude-opus-5-5", opus_usage())]);
     let json: Value = serde_json::from_str(&to_json(&none).expect("json")).expect("parse");
     assert!(json.get("subagent_shadow").is_none());
+}
+
+#[test]
+fn the_hint_needs_1_usd_and_10_percent_of_the_period_cost() {
+    assert_eq!(hint_for(HINT_MIN_USD, 10.0), Some(SHADOW_HINT));
+    assert_eq!(hint_for(HINT_MIN_USD - 0.01, 1.0), None);
+    // 10% of 20 USD is 2 USD.
+    assert_eq!(hint_for(2.0, 20.0), Some(SHADOW_HINT));
+    assert_eq!(hint_for(1.99, 20.0), None);
+    assert_eq!(hint_for(1.0, 0.0), Some(SHADOW_HINT));
+    assert!(close(HINT_MIN_SHARE, 0.10));
+    // A negative difference never gives the hint.
+    assert_eq!(hint_for(-5.0, 10.0), None);
+}
+
+#[test]
+fn the_hint_shows_in_the_text_and_the_json_for_a_large_difference() {
+    let s = summary(&fixture());
+    assert_eq!(s.shadow_hint(), Some(SHADOW_HINT));
+    let text = to_text(&s, &TimeZone::UTC);
+    assert!(text.contains(&format!("HINT: {SHADOW_HINT}")), "{text}");
+    assert!(text.contains("CLAUDE_CODE_SUBAGENT_MODEL sets their default model"));
+    let json: Value = serde_json::from_str(&to_json(&s).expect("json")).expect("parse");
+    assert_eq!(json["subagent_shadow"]["hint"], SHADOW_HINT);
+}
+
+#[test]
+fn a_small_share_of_the_period_cost_gives_no_hint() {
+    // Eight main requests of 1.65 USD each make the difference of 1.015 USD about 7.6% of 13.05.
+    let mut lines = fixture();
+    for n in 0..8 {
+        lines.push(assistant(
+            "s1",
+            &format!("main{n}"),
+            "claude-opus-5-5",
+            opus_usage(),
+        ));
+    }
+    let s = summary(&lines);
+    assert_eq!(s.shadow_hint(), None);
+    let text = to_text(&s, &TimeZone::UTC);
+    assert!(!text.contains("HINT:"), "{text}");
+    let json: Value = serde_json::from_str(&to_json(&s).expect("json")).expect("parse");
+    assert!(json["subagent_shadow"].get("hint").is_none());
 }

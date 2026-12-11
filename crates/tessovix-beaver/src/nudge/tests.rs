@@ -59,20 +59,22 @@ fn a_big_context_gives_notice_a_with_rounded_tokens() {
     assert_eq!(
         got.text,
         "Beaver: this chat holds about 180k tokens, and each reply reads all of them again. \
-         For a new topic, run /clear. For the same topic, run /compact. To compact on its own \
-         sooner, set autoCompactWindow to 200000 in the Claude Code settings."
+         For a new topic, run /clear. For the same topic, run /compact. To let Claude Code \
+         compact on its own at that size, run /autocompact 200k, or set autoCompactWindow to \
+         200000 in the Claude Code settings."
     );
 }
 
 #[test]
-fn notice_a_repeats_only_after_50k_more_tokens() {
+fn notice_a_does_not_repeat_when_the_chat_grows() {
     let seen = state(160_000);
-    assert_eq!(
-        decide(&snapshot(209_999, 1000), &seen, &config(), NOW),
-        None
-    );
-    let got = decide(&snapshot(210_000, 1000), &seen, &config(), NOW);
-    assert_eq!(kind(got), Some(Kind::Big));
+    for tokens in [209_999, 220_000, 270_000, 320_000, 1_000_000] {
+        assert_eq!(
+            decide(&snapshot(tokens, 1000), &seen, &config(), NOW),
+            None,
+            "{tokens}"
+        );
+    }
 }
 
 #[test]
@@ -92,6 +94,12 @@ fn a_reset_without_notice_clears_the_level() {
     assert_eq!(
         kind(decide(&regrown, &next, &config(), NOW)),
         Some(Kind::Big)
+    );
+    // After the new notice, a later growth shows nothing.
+    let seen = state(150_000);
+    assert_eq!(
+        decide(&snapshot(320_000, 1000), &seen, &config(), NOW),
+        None
     );
     // No reset and no notice: the state stays.
     assert_eq!(next_state(&snapshot(300_000, 1000), &old, None, NOW), old);

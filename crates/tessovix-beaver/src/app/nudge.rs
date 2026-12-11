@@ -25,6 +25,7 @@ pub fn hook() -> Option<String> {
         data_dir: data_dir(),
         now_ms,
         env: &env,
+        refresh: &nudge::spawn_refresh,
     };
     nudge::run(std::io::stdin(), &host)
 }

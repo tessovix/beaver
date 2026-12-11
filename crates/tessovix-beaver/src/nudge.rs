@@ -12,11 +12,14 @@
 mod config;
 mod decide;
 mod input;
+mod refresh;
 mod run;
 mod shadow;
 mod store;
 mod tail;
 
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
@@ -30,5 +33,6 @@ pub use config::{
     Config, DEFAULT_THRESHOLD, NUDGE_VAR, NudgeSettings, Why, config_of, enabled_by, enabled_why,
 };
 pub use decide::{Kind, Notice, SessionState, Snapshot, decide, next_state, output};
+pub use refresh::spawn_refresh;
 pub use run::{Host, run};
 pub use store::{Event, events_path, read_events};

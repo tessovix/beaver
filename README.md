@@ -411,13 +411,16 @@ shows you one short notice. Only you see it. The model does not.
 
 - **Big context:** the chat holds 120 000 tokens or more. Each reply reads all of them again.
   The notice suggests `/clear` for a new topic, or `/compact` for the same topic. It also names
-  the Claude Code setting `autoCompactWindow`: with a value such as `200000`, Claude Code
-  compacts on its own at that size, also on a model with a 1M token context. It shows again
-  only after 50 000 more tokens, or after a reset.
+  `/autocompact 200k` and the Claude Code setting `autoCompactWindow`: with a value such as
+  `200000`, Claude Code compacts on its own at that size, also on a model with a 1M token
+  context. It shows one time for each chat, and again only after a reset.
 - **Cold cache:** you paused longer than the cache lives, and the chat holds 100 000 tokens or
   more. The lifetime is 1 hour if the last cache write of the chat was a 1 hour write, else 5
   minutes. The prompt rewrites the cache. The notice gives an estimate of that cost. It shows
-  one time for each pause.
+  one time for each pause. For a 1 hour cache, it also names the `idleCompaction` setting of
+  Claude Code (version 2.1.290 or later). That setting compacts an idle chat of 200 000 tokens
+  or more before the cache expires. For a smaller chat, the notice names the variable
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` (minimum 100000), which lowers that size.
 
 The hook runs after you send the prompt, so the cold notice cannot stop that cost. It tells you
 how to avoid the next one: before a long break, or when a usage limit stops the chat, run

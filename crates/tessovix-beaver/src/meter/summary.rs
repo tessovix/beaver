@@ -8,7 +8,7 @@ use super::gaps;
 use super::hours;
 use super::parse::{Request, Tokens, UNKNOWN};
 use super::rows::{Group, ModelRow, SessionRow, Summary, TokenType, ToolRow, Totals};
-use super::shadow::subagent_shadow;
+use super::shadow::{hint_for, subagent_shadow};
 use super::startup;
 use crate::price::{Price, Prices, Seller};
 
@@ -173,7 +173,10 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         models: model_rows(models),
         main: main.group(),
         subagents: subagents.group(),
-        subagent_shadow: subagent_shadow(records, prices),
+        subagent_shadow: subagent_shadow(records, prices).map(|mut shadow| {
+            shadow.hint = hint_for(shadow.difference_usd, totals.cost_usd);
+            shadow
+        }),
         top_sessions: top_sessions(sessions, records),
         tools: tool_rows(records),
         totals,
