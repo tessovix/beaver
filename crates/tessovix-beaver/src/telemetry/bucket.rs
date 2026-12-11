@@ -42,3 +42,36 @@ pub(super) fn share(share: f64) -> String {
     }
     format!("{low}-{}%", low + 10)
 }
+
+/// The rule ignores differences smaller than this, which come from the rounding of floats.
+const EDGE_TOLERANCE: f64 = 1e-9;
+
+/// True if `value` is below `edge`. A value on the edge, within the rounding of floats, is not.
+fn is_below(value: f64, edge: f64) -> bool {
+    value + EDGE_TOLERANCE < edge
+}
+
+/// The step of the cost change of the show arm (0.1 is +10%). The lower edge is in the step.
+/// `None` or a value that is not a number: `unknown`.
+pub(super) fn cost_change(change: Option<f64>) -> &'static str {
+    match change.filter(|c| c.is_finite()) {
+        None => "unknown",
+        Some(c) if is_below(c, -0.30) => "below -30%",
+        Some(c) if is_below(c, -0.15) => "-30% to -15%",
+        Some(c) if is_below(c, 0.0) => "-15% to 0%",
+        Some(c) if is_below(c, 0.15) => "0% to 15%",
+        Some(_) => "above 15%",
+    }
+}
+
+/// The step of the rework change of the show arm, in points (0.1 is 10 points). The lower edge is
+/// in the step. `None` or a value that is not a number: `unknown`.
+pub(super) fn rework_change(change: Option<f64>) -> &'static str {
+    match change.filter(|c| c.is_finite()).map(|c| c * 100.0) {
+        None => "unknown",
+        Some(c) if is_below(c, -10.0) => "below -10 pts",
+        Some(c) if is_below(c, 0.0) => "-10 to 0 pts",
+        Some(c) if is_below(c, 10.0) => "0 to 10 pts",
+        Some(_) => "above 10 pts",
+    }
+}

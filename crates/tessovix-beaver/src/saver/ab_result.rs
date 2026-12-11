@@ -1,6 +1,6 @@
 //! The result of the A/B test of the effort advice. This module has no I/O.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Each arm needs this many passed tasks before the result can show.
 pub const AB_MIN_PASSED: u64 = 30;
@@ -15,7 +15,7 @@ const TOLERANCE: f64 = 1e-9;
 const DAY_MS: u64 = 86_400_000;
 
 /// The numbers of one arm. The tasks are the tasks that got an event of the arm.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct ArmNumbers {
     /// Sessions with an event of the arm.
     pub sessions: u64,
@@ -34,10 +34,11 @@ pub struct ArmNumbers {
 }
 
 /// The result of the test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AbResult {
     /// Too few tasks and too little time.
+    #[default]
     Running,
     /// The show arm costs less, with no more rework.
     Cheaper,

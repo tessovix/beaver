@@ -9,11 +9,12 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::bucket::{range, share};
+use super::savers::{SaverFacts, Savers};
 use super::view::View;
 use crate::price::Prices;
 
 /// The version of the payload shape.
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 /// The agent of this payload.
 const AGENT: &str = "claude-code";
 /// The name for each name that is not on a list.
@@ -54,6 +55,7 @@ pub(super) struct Machine {
     pub(super) mcp_configured: u64,
     pub(super) plugins_enabled: u64,
     pub(super) delegation: Delegation,
+    pub(super) savers: SaverFacts,
 }
 
 /// The counts of delegated tasks.
@@ -88,6 +90,8 @@ pub struct Payload {
     plugins_enabled: u64,
     subagent_request_share: String,
     delegation: Delegation,
+    /// Notices and effort advice of the week.
+    savers: Savers,
 }
 
 #[derive(Debug, Serialize)]
@@ -236,6 +240,7 @@ impl Payload {
             plugins_enabled: machine.plugins_enabled,
             subagent_request_share: share(subagent_share),
             delegation: machine.delegation,
+            savers: Savers::of(&machine.savers),
         }
     }
 }

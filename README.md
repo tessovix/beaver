@@ -24,7 +24,7 @@ cargo build --release -p tessovix-beaver
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
 | `beaver nudge status\|on\|off` | Say if the [context notice](#context-notice) is on, or turn it on or off |
-| `beaver saver effort off\|shadow` | Turn off, or keep in shadow mode, the [effort advice](#effort-advice-shadow-mode) |
+| `beaver saver effort off\|shadow\|ab` | Turn off, keep in shadow mode, or test (A/B), the [effort advice](#effort-advice-shadow-mode-and-ab-test) |
 | `beaver hook context-nudge` | The hook of the plugin that shows the context notice. Claude Code runs it; you do not |
 | `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, off, or not asked yet, or save your answer |
 
@@ -441,11 +441,11 @@ setting. `beaver nudge on` turns it on again.
 | `BEAVER_NUDGE` | `0` turns the notice off. `1` turns it on |
 | `BEAVER_NUDGE_TOKENS` | The size of a big context, from 20 000 to 900 000 (default 120 000) |
 
-## Effort advice (shadow mode)
+## Effort advice (shadow mode and A/B test)
 
 The same hook can compute an advice to use the next lower reasoning effort (for example, low
-instead of medium) when the current level costs much more for the same result. It runs in shadow
-mode only: Beaver shows no advice.
+instead of medium) when the current level costs much more for the same result. In shadow mode
+(the default), Beaver shows no advice. In ab mode, Beaver tests the advice on your normal sessions.
 
 The advice needs 5 or more passed tasks at the current level. If the lower level has fewer than
 20 passed tasks, the advice is "untested": no numbers show its cost yet, and only a test can.
@@ -459,6 +459,26 @@ The advice needs 5 or more passed tasks at the current level. If the lower level
 - The Breakdown view compares the tasks with the advice and the tasks with no advice.
 
 To stop the records, run `beaver saver effort off`. `beaver saver effort shadow` starts them again.
+
+### A/B test
+
+`beaver saver effort ab` starts a test of the advice. It starts no session and spends no tokens on
+its own. You work as before.
+
+- Beaver puts each session in one of two arms. The hash of the session id decides the arm, and the
+  arm does not change.
+- Show arm: the session sees one line, once, when the rule has an advice. For a tested advice the
+  line says: "Beaver: tasks here cost about 2.0x more at high than at medium. Try /effort medium."
+  For an untested advice it says: "Beaver: no numbers for medium effort here yet. Try /effort
+  medium to measure it."
+- Control arm: the session sees no line. The hook keeps the same records.
+- If a context notice shows in the same turn, both texts show in one message.
+- The Breakdown view and `beaver meter --breakdown` compare the arms: sessions, passed tasks,
+  median cost of a passed task, rework share, failure loops, tasks with no commit, and how often
+  the advice was followed.
+- The result is "running" until each arm has 30 passed tasks, or 14 days have passed since the
+  first A/B event. Then it is "cheaper" if the show arm costs at most 85% of the control arm and
+  has at most 10 points more rework. Else it is "no_saving".
 
 ## OpenCode with a saved provider
 
@@ -852,6 +872,10 @@ with a database in the EU.
 - The report has one block for each week. It holds the version, the system, counts, and ranges
   of requests and tokens (for example `1M-2M`), and the numbers of calls and failures of the
   built-in tools of Claude Code. It also holds the number of MCP servers and plugins.
+- It also holds counts of the savers for the week: context notices shown, and effort advice by
+  outcome. In the A/B test it holds the sessions, passed tasks, and followed advice of each arm,
+  the cost change and the rework change as steps (for example `-30% to -15%`), and the result.
+  It holds no cost.
 - The report has no cost, no prompt, no reply, no path, no project, no id, and no name that you
   chose. A model that is not in the price table, and a tool that is not built in, show as `other`.
 - `beaver telemetry show` prints the next report in full. The Settings page shows it too.
