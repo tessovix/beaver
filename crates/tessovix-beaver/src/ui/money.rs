@@ -110,7 +110,11 @@ fn compute(state: &MoneyState, days: u32, now_ms: u64) -> Result<Reply, Failure>
     let shadow = summary
         .as_ref()
         .and_then(|summary| summary.shadow_difference());
-    report.saved.push(Saved::subagent_shadow(shadow));
+    let mut row = Saved::subagent_shadow(shadow);
+    if let Some(hint) = summary.as_ref().and_then(|summary| summary.shadow_hint()) {
+        row.note = format!("{} {hint}", row.note);
+    }
+    report.saved.push(row);
     let reference_models = prices.names().map(str::to_owned).collect();
     Ok(Reply {
         report,
