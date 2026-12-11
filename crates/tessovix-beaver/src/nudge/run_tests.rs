@@ -51,6 +51,7 @@ impl Fixture {
             data_dir: Some(self.data.clone()),
             now_ms,
             env,
+            refresh: &no_refresh,
         }
     }
 
@@ -76,6 +77,8 @@ impl Drop for Fixture {
         std::fs::remove_dir_all(&self.base).ok();
     }
 }
+
+fn no_refresh() {}
 
 fn no_env(_: &str) -> Option<String> {
     None
