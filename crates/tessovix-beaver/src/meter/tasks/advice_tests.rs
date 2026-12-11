@@ -63,6 +63,7 @@ fn run(events: &[ShadowEvent]) -> Summary {
         salt: SALT,
         events,
         now_ms: NOW,
+        ab_started_ms: None,
     };
     let commits = vec![commit(ms(11, 0), &[], Subject::Feat)];
     summarize(

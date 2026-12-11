@@ -44,6 +44,10 @@ pub(super) fn walk(events: &[Event], commits: &[Commit], rework: &[bool], sums: 
                     *slot = Some(slot.unwrap_or(0.0) + cost);
                 }
             }
+            Kind::FailureLoop => {
+                task.signals += 1;
+                task.failure_loops += 1;
+            }
             _ => task.signals += 1,
         }
     }

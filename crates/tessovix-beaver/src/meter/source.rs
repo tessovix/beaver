@@ -181,11 +181,17 @@ impl Source {
         let mut events = dir
             .map(|dir| read_shadow(&shadow_path(dir)))
             .unwrap_or_default();
+        let ab_started_ms = events
+            .iter()
+            .filter(|event| event.arm.is_some())
+            .map(|event| event.ts_ms)
+            .min();
         events.retain(|event| event.ts_ms >= since_ms);
         let saver = salt.as_deref().map(|salt| Saver {
             salt,
             events: &events,
             now_ms: now_ms().unwrap_or(since_ms),
+            ab_started_ms,
         });
         let summary = tasks::summarize(&records, &self.prices, &data, saver.as_ref());
         if let (Some(dir), Some(stats)) = (dir, &summary.stats)

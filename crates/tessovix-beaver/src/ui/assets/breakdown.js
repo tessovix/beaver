@@ -144,6 +144,33 @@ function showEffortShadow(report) {
   byId("breakdown-shadow-summary").textContent = shadow ? shadowSummaryText(shadow.shadow_summary) : "";
 }
 
+// The text of each result of the A/B test.
+const AB_RESULT_TEXT = {
+  running: "running",
+  cheaper: "cheaper: the show arm costs less with no more rework",
+  no_saving: "no saving",
+};
+
+function showEffortAb(report) {
+  const ab = report.detail?.tasks?.effort_ab;
+  byId("breakdown-ab").replaceChildren();
+  byId("breakdown-ab-note").textContent = "";
+  if (!ab) return;
+  const headers = ["Arm", "Sessions", "Passed tasks", "Median cost of a passed task", "Passed tasks with a rework signal", "Failure loops", "Tasks with no commit", "Advice followed"];
+  const arm = (name, row) => [
+    name,
+    count(row.sessions),
+    count(row.passed),
+    row.passed === 0 ? "-" : costText(row.median_cost_usd),
+    row.rework_share === null ? "-" : percent(row.rework_share),
+    count(row.failure_loops),
+    count(row.no_commit),
+    count(row.followed),
+  ];
+  table("breakdown-ab", headers, [arm("show", ab.show), arm("control", ab.control)]);
+  byId("breakdown-ab-note").textContent = `A/B test of the effort advice: ${AB_RESULT_TEXT[ab.result] ?? ab.result}. The result shows when each arm has 30 passed tasks, or 14 days after the first A/B event.`;
+}
+
 // The number of the newest request. An older reply does not change the page.
 let breakdownNewest = 0;
 
@@ -161,6 +188,7 @@ async function loadBreakdown() {
     showTasks(report);
     showEffort(report);
     showEffortShadow(report);
+    showEffortAb(report);
     const note = report.entry_cap_reached ? `WARNING: the entry limit was reached. ${report.note}` : report.note;
     byId("breakdown-note").textContent = note;
     byId("breakdown-body").hidden = false;
