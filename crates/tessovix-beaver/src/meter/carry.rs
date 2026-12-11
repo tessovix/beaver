@@ -27,6 +27,8 @@
 //! and no command argument.
 
 mod bash;
+mod context;
+mod group;
 pub(super) mod program;
 
 use std::collections::BTreeMap;
@@ -35,47 +37,18 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use self::bash::{BashPrograms, ProgramSums};
+use self::group::group_name;
 use super::collect::Records;
-use super::parse::Request;
 use super::render::money;
-use super::startup::order;
-use super::summary::WRITE_1H_FACTOR;
-use crate::price::{Price, Prices};
+use crate::price::Prices;
+use context::next_resets;
+pub(super) use context::{is_reset, main_sessions, price_of, share_1h, write_price};
 
 /// Most rows in the output.
 const TOP_ROWS: usize = 10;
 const CHARS_PER_TOKEN: u64 = 4;
-/// Group name of the MCP tools.
-const MCP_GROUP: &str = "mcp tool";
 /// Group name of the shell tool.
 const BASH_GROUP: &str = "Bash";
-/// Group name of the tools that are not built in.
-const OTHER_GROUP: &str = "other";
-/// Prefix of the name of an MCP tool.
-const MCP_PREFIX: &str = "mcp__";
-/// The tool names of the agents that the output shows as they are.
-const BUILT_IN: [&str; 19] = [
-    "Agent",
-    "AskUserQuestion",
-    "Bash",
-    "BashOutput",
-    "Edit",
-    "ExitPlanMode",
-    "Glob",
-    "Grep",
-    "KillShell",
-    "LS",
-    "MultiEdit",
-    "NotebookEdit",
-    "NotebookRead",
-    "Read",
-    "Task",
-    "TodoWrite",
-    "WebFetch",
-    "WebSearch",
-    "Write",
-];
-
 /// The fixed note.
 const NOTE: &str = "This is an estimate and an upper bound of what a cut could save. A cut of \
      output that forces one more call can cost more than it saves. Beaver does not change any \
@@ -111,75 +84,6 @@ pub(super) struct Carry {
     /// The `Bash` row by program. `None` if no `Bash` result has a cost.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) bash_programs: Option<BashPrograms>,
-}
-
-/// The main requests of each session, in the fixed order. A session with no main request has no
-/// entry.
-pub(super) fn main_sessions(records: &Records) -> BTreeMap<&str, Vec<&Request>> {
-    let mut sessions: BTreeMap<&str, Vec<&Request>> = BTreeMap::new();
-    for request in records.requests().filter(|r| !r.subagent) {
-        sessions.entry(&request.session).or_default().push(request);
-    }
-    for main in sessions.values_mut() {
-        main.sort_by(|a, b| order(a).cmp(&order(b)));
-    }
-    sessions
-}
-
-/// True if `current` is a reset: its prompt is below 50% of the prompt of `previous`.
-pub(super) fn is_reset(previous: &Request, current: &Request) -> bool {
-    current.tokens.prompt().saturating_mul(2) < previous.tokens.prompt()
-}
-
-/// The prices of the request. `None` if the model has no price.
-pub(super) fn price_of(prices: &Prices, request: &Request) -> Option<Price> {
-    let price = prices.lookup(&request.model, request.seller)?;
-    Some(
-        price
-            .at_time(request.ts_ms)
-            .for_prompt(request.tokens.prompt()),
-    )
-}
-
-/// The mix of the 5 minute and the 1 hour write price, by `share_1h` (from 0 to 1).
-pub(super) fn write_price(price: &Price, share_1h: f64) -> f64 {
-    price.cache_write * (1.0 - share_1h) + price.input * WRITE_1H_FACTOR * share_1h
-}
-
-/// The share of 1 hour write tokens in the write tokens of `requests`.
-pub(super) fn share_1h(requests: &[&Request]) -> f64 {
-    let (five, hour) = requests.iter().fold((0.0, 0.0), |(five, hour), r| {
-        (five + r.tokens.0[1] as f64, hour + r.tokens.0[2] as f64)
-    });
-    if five + hour > 0.0 {
-        hour / (five + hour)
-    } else {
-        0.0
-    }
-}
-
-/// For each index, the index of the first reset after it, or the length of the list.
-fn next_resets(requests: &[&Request]) -> Vec<usize> {
-    let mut next = vec![requests.len(); requests.len()];
-    for i in (0..requests.len().saturating_sub(1)).rev() {
-        next[i] = if is_reset(requests[i], requests[i + 1]) {
-            i + 1
-        } else {
-            next[i + 1]
-        };
-    }
-    next
-}
-
-/// The group name of a tool name.
-fn group_name(name: &str) -> &str {
-    if BUILT_IN.contains(&name) {
-        return name;
-    }
-    if name.starts_with(MCP_PREFIX) {
-        return MCP_GROUP;
-    }
-    OTHER_GROUP
 }
 
 #[derive(Default)]

@@ -3,22 +3,22 @@
 //!
 //! This module has no I/O: [`git`] gives the commits. The output holds counts and costs only.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::collect::{LOOP_FAILURES, Records};
-use super::summary::{Cost, cost_of};
-use super::trace::{Class, Item, Origin};
+use super::collect::Records;
 use crate::price::Prices;
 use crate::saver::EffortStats;
 use advice::{Saver, ShadowRow, join, stats_of};
 use effort::{EffortRow, LEVELS, by_effort};
-use rework::{edit_index, is_re_edit, rework_flags};
+use events::events;
+use rework::{edit_index, rework_flags};
 use split::walk;
 
 pub(super) mod advice;
 pub(super) mod effort;
+mod events;
 pub(super) mod git;
 mod rework;
 mod split;
@@ -180,93 +180,6 @@ pub(super) fn summarize(
         .filter(|(commit, rework)| **rework && commit.ts_ms >= git.since_ms)
         .count();
     row(sums, reworked as u64, git, &keys, saver)
-}
-
-/// The events of each (session, repository). Each request counts one time.
-fn events<'a>(
-    records: &'a Records,
-    prices: &Prices,
-    git: &GitData,
-    edited: &HashMap<u64, Vec<u64>>,
-    sums: &mut Sums,
-) -> HashMap<(&'a str, usize), Vec<Event>> {
-    let mut groups: HashMap<(&str, usize), Vec<Event>> = HashMap::new();
-    let mut seen = HashSet::new();
-    let trace = &records.trace;
-    for (items, origin) in trace.contexts.iter().zip(&trace.origins) {
-        let Some((session, root)) = group_of(origin, git) else {
-            continue;
-        };
-        let list = groups.entry((session, root)).or_default();
-        let mut now = 0;
-        let mut failures = 0u32;
-        for item in items {
-            let kind = match item {
-                Item::Prompt {
-                    interrupt, ts_ms, ..
-                } => {
-                    now = *ts_ms;
-                    if *interrupt {
-                        sums.interrupts += 1;
-                        Kind::Interrupt
-                    } else {
-                        Kind::Prompt
-                    }
-                }
-                Item::Request(key) => {
-                    let Some(request) = records.request(key) else {
-                        continue;
-                    };
-                    now = request.ts_ms;
-                    if !seen.insert(key) {
-                        continue;
-                    }
-                    let cost = cost_of(prices, request).map(Cost::total);
-                    sums.priced |= cost.is_some();
-                    Kind::Request {
-                        cost,
-                        effort: request.effort,
-                        output: request.tokens.output(),
-                    }
-                }
-                Item::Call {
-                    class,
-                    target,
-                    ts_ms,
-                    ..
-                } => {
-                    now = *ts_ms;
-                    let file = target.filter(|_| *class == Class::Edit).map(|t| t.file);
-                    if !file.is_some_and(|file| is_re_edit(edited, file, now)) {
-                        continue;
-                    }
-                    sums.re_edits += 1;
-                    Kind::ReEdit
-                }
-                Item::Result { failed, .. } => {
-                    failures = if *failed {
-                        failures.saturating_add(1)
-                    } else {
-                        0
-                    };
-                    if failures != LOOP_FAILURES {
-                        continue;
-                    }
-                    sums.failure_loops += 1;
-                    Kind::FailureLoop
-                }
-                Item::Compaction { .. } => continue,
-            };
-            list.push(Event { ts_ms: now, kind });
-        }
-    }
-    groups
-}
-
-/// The session and the repository index of a transcript, if git gave data for its directory.
-fn group_of<'a>(origin: &'a Origin, git: &GitData) -> Option<(&'a str, usize)> {
-    let root = git.root_of.get(origin.cwd.as_deref()?)?;
-    Some((origin.session.as_deref()?, *root))
 }
 
 fn row(

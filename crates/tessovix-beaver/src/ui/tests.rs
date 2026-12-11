@@ -12,8 +12,9 @@ use super::harness::{TempDir, free_port};
 use super::manage::Manage;
 use super::{
     ADD_PROVIDER_JS, AGENTS_JS, APP_CSS, APP_JS, BREAKDOWN_JS, CATALOG_JS, HEATMAP_JS, HOME_JS,
-    INDEX_HTML, MONEY_JS, Machine, PROVIDERS_GRID_JS, PROVIDERS_JS, RunInfo, SETTINGS_JS,
-    SHELL_CSS, SHELL_JS, parse_listen, router, shown_address,
+    INDEX_HTML, MONEY_JS, Machine, PROVIDERS_GRID_JS, PROVIDERS_JS, REPORT_NOTES_JS,
+    REPORT_TABLES_JS, RunInfo, SETTINGS_JS, SHELL_CSS, SHELL_JS, parse_listen, router,
+    shown_address,
 };
 use crate::container::Place;
 use crate::meter::Source;
@@ -170,6 +171,8 @@ async fn page_and_files_have_the_security_headers() {
         ("/", "text/html"),
         ("/app.css", "text/css"),
         ("/app.js", "text/javascript"),
+        ("/report-tables.js", "text/javascript"),
+        ("/report-notes.js", "text/javascript"),
         ("/heatmap.js", "text/javascript"),
         ("/breakdown.js", "text/javascript"),
         ("/agents.js", "text/javascript"),
@@ -290,6 +293,8 @@ fn the_page_has_no_inline_code_and_no_remote_file() {
         APP_CSS,
         SHELL_CSS,
         APP_JS,
+        REPORT_TABLES_JS,
+        REPORT_NOTES_JS,
         SHELL_JS,
         HOME_JS,
         PROVIDERS_GRID_JS,
