@@ -149,9 +149,10 @@ pub(crate) enum Hook {
 
 #[derive(Subcommand)]
 pub(crate) enum SaverCmd {
-    /// The effort advice: off, or shadow (a record only, no advice shows). `on` is not built.
+    /// The effort advice: off, shadow (a record only), or ab (a test: half of the sessions see
+    /// the advice). `on` is not built.
     Effort {
-        /// off or shadow.
+        /// off, shadow, or ab.
         mode: String,
     },
 }

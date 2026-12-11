@@ -19,6 +19,8 @@ mod store;
 mod tail;
 
 #[cfg(test)]
+mod ab_tests;
+#[cfg(test)]
 mod refresh_tests;
 #[cfg(test)]
 mod run_tests;
@@ -32,7 +34,7 @@ mod ttl_tests;
 pub use config::{
     Config, DEFAULT_THRESHOLD, NUDGE_VAR, NudgeSettings, Why, config_of, enabled_by, enabled_why,
 };
-pub use decide::{Kind, Notice, SessionState, Snapshot, decide, next_state, output};
+pub use decide::{Kind, Notice, SessionState, Snapshot, decide, next_state, output, output_lines};
 pub use refresh::spawn_refresh;
 pub use run::{Host, run};
 pub use store::{Event, events_path, read_events};

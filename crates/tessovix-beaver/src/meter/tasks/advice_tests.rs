@@ -33,6 +33,8 @@ fn event(session: &str, ts_ms: u64, current: Effort, advised: Option<Effort>) ->
         advised,
         reason: advised.is_none().then_some(NoAdvice::SmallSaving),
         untested: false,
+        arm: None,
+        shown: false,
     }
 }
 

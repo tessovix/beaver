@@ -7,30 +7,66 @@ use super::input::HookInput;
 use super::tail::Tail;
 use crate::profile::salted_hash;
 use crate::saver::{
-    EffortStats, ShadowEvent, advise, append_shadow, load_stats, shadow_path, stats_path,
+    Arm, EffortMode, EffortStats, ShadowEvent, advice_line, advise, append_shadow, arm_of,
+    load_stats, shadow_path, stats_path,
 };
 
 /// The most parent directories of the working directory that the hook compares with the
 /// repository roots of the numbers.
 const MAX_DEPTH: usize = 64;
 
-/// Computes the advice and adds a shadow event. A failure goes to the program log only.
-pub(super) fn record(
+/// The event of this run and the line for the user.
+pub(super) struct Assessment {
+    /// The event to keep.
+    pub(super) event: ShadowEvent,
+    /// The advice line. Only the show arm of the A/B test, once for each session.
+    pub(super) line: Option<String>,
+}
+
+/// The session of the hook run.
+pub(super) struct Session<'a> {
+    /// The salt of the data directory.
+    pub(super) salt: &'a str,
+    /// The salted hash of the session id.
+    pub(super) hash: &'a str,
+    /// True if the session has seen the advice line.
+    pub(super) already_shown: bool,
+}
+
+/// Computes the advice. In the `Ab` mode a session of the show arm gets the advice line, if it has
+/// not seen the line yet (`Session::already_shown`). The caller keeps the event with [`keep`].
+pub(super) fn assess(
     data_dir: &Path,
-    salt: &str,
+    session: &Session,
     input: &HookInput,
     tail: &Tail,
-    session_hash: &str,
     now_ms: u64,
-) {
+    mode: EffortMode,
+) -> Assessment {
     let current = tail.last_effort();
     let stats = load_stats(&stats_path(data_dir));
     let repo = stats
         .as_ref()
-        .and_then(|stats| repo_of(stats, salt, input.cwd.as_deref()?));
+        .and_then(|stats| repo_of(stats, session.salt, input.cwd.as_deref()?));
     let result = advise(current, stats.as_ref(), repo.as_deref(), now_ms);
-    let event = ShadowEvent::new(now_ms, session_hash.to_owned(), current, &result);
-    if append_shadow(&shadow_path(data_dir), &event).is_err() {
+    let event = ShadowEvent::new(now_ms, session.hash.to_owned(), current, &result);
+    if mode != EffortMode::Ab {
+        return Assessment { event, line: None };
+    }
+    let arm = arm_of(session.hash);
+    let line = match (&result, arm, session.already_shown) {
+        (Ok(advice), Arm::Show, false) => Some(advice_line(advice)),
+        _ => None,
+    };
+    Assessment {
+        event: event.with_arm(arm, line.is_some()),
+        line,
+    }
+}
+
+/// Adds the event to the shadow file. A failure goes to the program log only.
+pub(super) fn keep(data_dir: &Path, event: &ShadowEvent) {
+    if append_shadow(&shadow_path(data_dir), event).is_err() {
         tracing::warn!("cannot save the shadow event of the effort saver");
     }
 }

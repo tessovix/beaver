@@ -52,6 +52,8 @@ mod tests {
             advised,
             reason,
             untested: false,
+            arm: None,
+            shown: false,
         }
     }
 
