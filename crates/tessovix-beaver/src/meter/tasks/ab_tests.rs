@@ -172,6 +172,12 @@ fn the_report_shows_the_arms_in_text_and_json() {
     assert_eq!(ab["show"]["passed"], 2);
     assert_eq!(ab["control"]["sessions"], 3);
     assert_eq!(ab["result"], "running");
+    assert_eq!(
+        (ab["min_passed"].clone(), ab["max_days"].clone()),
+        (json!(30), json!(14))
+    );
+    assert!(text.contains("the show arm sees one advice line for each session"));
+    assert!(!text.contains("Shadow mode: Beaver shows no advice."));
     result.set_tasks(run(&[], None, 0).row);
     assert!(!to_text(&result).contains("effort advice A/B test"));
 }

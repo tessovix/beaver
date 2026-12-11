@@ -16,6 +16,9 @@ const EFFORT_NOTE: &str =
 const SHADOW_NOTE: &str = "Shadow mode: Beaver shows no advice. The numbers show what the advice \
      would have been.";
 
+const AB_NOTE: &str = "A/B test: the show arm sees one advice line for each session. The control \
+     arm sees none. The numbers show what the advice would have been.";
+
 /// The breakdown as indented JSON.
 pub fn to_json(breakdown: &Breakdown) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(breakdown)
@@ -160,7 +163,7 @@ fn task_lines(out: &mut String, tasks: &TaskRow) {
         tasks.repos, tasks.cwds_without_git_data
     );
     effort_lines(out, &tasks.by_effort);
-    shadow_lines(out, tasks.effort_shadow.as_ref());
+    shadow_lines(out, tasks.effort_shadow.as_ref(), tasks.effort_ab.is_some());
     if let Some(ab) = &tasks.effort_ab {
         ab_lines(out, ab);
     }
@@ -196,7 +199,7 @@ fn effort_lines(out: &mut String, rows: &[EffortRow]) {
     let _ = writeln!(out, "NOTE: {EFFORT_NOTE}");
 }
 
-fn shadow_lines(out: &mut String, shadow: Option<&ShadowRow>) {
+fn shadow_lines(out: &mut String, shadow: Option<&ShadowRow>, is_ab: bool) {
     let Some(shadow) = shadow else {
         let _ = writeln!(out, "\neffort advice (shadow): {NOT_AVAILABLE}");
         return;
@@ -218,7 +221,7 @@ fn shadow_lines(out: &mut String, shadow: Option<&ShadowRow>) {
         "  advice followed: {} (advised tasks with a request at the advised level), shadow events: {}",
         shadow.advice_followed, shadow.events
     );
-    let _ = writeln!(out, "NOTE: {SHADOW_NOTE}");
+    let _ = writeln!(out, "NOTE: {}", if is_ab { AB_NOTE } else { SHADOW_NOTE });
 }
 
 fn ab_lines(out: &mut String, ab: &AbRow) {

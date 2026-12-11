@@ -144,6 +144,9 @@ function showEffortShadow(report) {
   byId("breakdown-shadow-summary").textContent = shadow ? shadowSummaryText(shadow.shadow_summary) : "";
 }
 
+const SHADOW_NOTE = "Shadow mode: Beaver shows no advice. The numbers show what the advice would have been. A task gets the advice of its first prompt.";
+const AB_NOTE = "A/B test: the show arm sees one advice line for each session. The control arm sees none. The numbers show what the advice would have been. A task gets the advice of its first prompt.";
+
 // The text of each result of the A/B test.
 const AB_RESULT_TEXT = {
   running: "running",
@@ -153,6 +156,7 @@ const AB_RESULT_TEXT = {
 
 function showEffortAb(report) {
   const ab = report.detail?.tasks?.effort_ab;
+  byId("breakdown-shadow-note").textContent = ab ? AB_NOTE : SHADOW_NOTE;
   byId("breakdown-ab").replaceChildren();
   byId("breakdown-ab-note").textContent = "";
   if (!ab) return;
@@ -168,7 +172,7 @@ function showEffortAb(report) {
     count(row.followed),
   ];
   table("breakdown-ab", headers, [arm("show", ab.show), arm("control", ab.control)]);
-  byId("breakdown-ab-note").textContent = `A/B test of the effort advice: ${AB_RESULT_TEXT[ab.result] ?? ab.result}. The result shows when each arm has 30 passed tasks, or 14 days after the first A/B event.`;
+  byId("breakdown-ab-note").textContent = `A/B test of the effort advice: ${AB_RESULT_TEXT[ab.result] ?? ab.result}. The result shows when each arm has ${count(ab.min_passed)} passed tasks, or ${count(ab.max_days)} days after the first A/B event.`;
 }
 
 // The number of the newest request. An older reply does not change the page.

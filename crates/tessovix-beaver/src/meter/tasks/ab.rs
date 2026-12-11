@@ -6,7 +6,9 @@ use serde::Serialize;
 
 use super::advice::{Saver, by_session, event_of, session_hashes};
 use super::{Task, median};
-use crate::saver::{AbResult, Arm, ArmNumbers, ShadowEvent, ab_result, advised_for};
+use crate::saver::{
+    AB_MAX_DAYS, AB_MIN_PASSED, AbResult, Arm, ArmNumbers, ShadowEvent, ab_result, advised_for,
+};
 
 /// The numbers of both arms and the result.
 #[derive(Debug, Serialize)]
@@ -16,6 +18,10 @@ pub(in crate::meter) struct AbRow {
     pub(in crate::meter) result: AbResult,
     /// The time of the first event with an arm, in Unix milliseconds.
     pub(in crate::meter) started_ms: Option<u64>,
+    /// Passed tasks that each arm needs before the result can show.
+    pub(in crate::meter) min_passed: u64,
+    /// Days after the first event after which the result can show.
+    pub(in crate::meter) max_days: u64,
 }
 
 /// The tasks of one arm while they are counted.
@@ -106,5 +112,7 @@ pub(super) fn join_ab(
         show,
         control,
         started_ms: saver.ab_started_ms,
+        min_passed: AB_MIN_PASSED,
+        max_days: AB_MAX_DAYS,
     })
 }
