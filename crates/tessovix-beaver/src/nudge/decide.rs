@@ -1,8 +1,7 @@
 //! The pure decision: which notice, if any, the user sees before this turn.
 //!
-//! - Notice `Big`: the prompt has the threshold tokens or more. After a notice, it shows again
-//!   only if the context grew by 50 000 tokens, or after a reset (the prompt is below 50% of the
-//!   level of the last notice).
+//! - Notice `Big`: the prompt has the threshold tokens or more. It shows once for each session.
+//!   It shows again only after a reset (the prompt is below 50% of the level of the last notice).
 //! - Notice `Cold`: the last reply is older than the cache lifetime and the prompt has 100 000
 //!   tokens or more. The lifetime is 1 hour if the last cache write was a 1 hour write, else 5
 //!   minutes. It shows once for each pause, keyed by the time of the last reply.
@@ -15,7 +14,6 @@ use crate::meter::CacheTtl;
 use crate::price::Price;
 
 const COLD_MIN_TOKENS: u64 = 100_000;
-const REGROW_TOKENS: u64 = 50_000;
 const ROUND_TOKENS: u64 = 10_000;
 const MINUTE_MS: u64 = 60_000;
 
@@ -94,8 +92,9 @@ pub fn decide(
             kind: Kind::Big,
             text: format!(
                 "Beaver: this chat holds about {}k tokens, and each reply reads all of them \
-                 again. For a new topic, run /clear. For the same topic, run /compact. To compact \
-                 on its own sooner, set autoCompactWindow to 200000 in the Claude Code settings.",
+                 again. For a new topic, run /clear. For the same topic, run /compact. To let Claude \
+                 Code compact on its own at that size, run /autocompact 200k, or set \
+                 autoCompactWindow to 200000 in the Claude Code settings.",
                 thousands(tokens)
             ),
         });
@@ -105,7 +104,7 @@ pub fn decide(
 
 /// True if the user did not see a `Big` notice at this level.
 fn is_new_level(last: u64, tokens: u64) -> bool {
-    last == 0 || tokens >= last.saturating_add(REGROW_TOKENS) || is_reset(last, tokens)
+    last == 0 || is_reset(last, tokens)
 }
 
 fn is_reset(last: u64, tokens: u64) -> bool {
