@@ -14,6 +14,8 @@ use crate::meter::CacheTtl;
 use crate::price::Price;
 
 const COLD_MIN_TOKENS: u64 = 100_000;
+/// The size from which `idleCompaction` of Claude Code compacts an idle chat on its own.
+const IDLE_COMPACT_TOKENS: u64 = 200_000;
 const ROUND_TOKENS: u64 = 10_000;
 const MINUTE_MS: u64 = 60_000;
 
@@ -149,10 +151,26 @@ fn cold_text(snapshot: &Snapshot, pause_ms: u64) -> String {
     format!(
         "Beaver: you paused {} minutes, so the cache is cold. This prompt rewrites about {}k \
          tokens{cost}. Before a long break or at a usage limit, run /compact while the cache is \
-         warm. For a new topic, run /clear.",
+         warm. For a new topic, run /clear.{}",
         pause_ms / MINUTE_MS,
-        thousands(tokens)
+        thousands(tokens),
+        idle_compaction_hint(snapshot.cache_ttl, tokens)
     )
+}
+
+/// The sentence about the idle compaction of Claude Code. It applies only to the 1 hour cache.
+fn idle_compaction_hint(cache_ttl: CacheTtl, tokens: u64) -> &'static str {
+    match (cache_ttl, tokens < IDLE_COMPACT_TOKENS) {
+        (CacheTtl::FiveMinutes, _) => "",
+        (CacheTtl::OneHour, true) => {
+            " To let Claude Code compact idle chats of this size on its own, set \
+             CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000."
+        }
+        (CacheTtl::OneHour, false) => {
+            " Claude Code's idleCompaction setting compacts such chats before the cache \
+             expires; check that it is on."
+        }
+    }
 }
 
 /// Tokens to the nearest 10 000, in thousands.

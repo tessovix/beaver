@@ -95,3 +95,41 @@ fn no_cache_write_gives_the_5_minute_default() {
         CacheTtl::FiveMinutes
     );
 }
+
+const COLD_BASE: &str = "For a new topic, run /clear.";
+const IDLE_BELOW: &str = "set CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000.";
+const IDLE_ABOVE: &str = "Claude Code's idleCompaction setting compacts such chats before the \
+                          cache expires; check that it is on.";
+
+fn cold_text_of(tokens: u64, cache_ttl: CacheTtl, pause_minutes: u64) -> String {
+    let snapshot = Snapshot {
+        prompt_tokens: tokens,
+        ..snapshot(pause_minutes * MINUTE_MS, cache_ttl)
+    };
+    decide(&snapshot, &SessionState::default(), &config(), NOW)
+        .unwrap()
+        .text
+}
+
+#[test]
+fn a_one_hour_cache_below_200k_names_the_idle_compaction_variable() {
+    let text = cold_text_of(199_999, CacheTtl::OneHour, 61);
+    assert!(text.ends_with(&format!("{COLD_BASE} To let Claude Code compact idle chats of this size on its own, {IDLE_BELOW}")), "{text}");
+}
+
+#[test]
+fn a_one_hour_cache_from_200k_names_the_idle_compaction_setting() {
+    let text = cold_text_of(200_000, CacheTtl::OneHour, 61);
+    assert!(
+        text.ends_with(&format!("{COLD_BASE} {IDLE_ABOVE}")),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_five_minute_cache_has_no_idle_compaction_sentence() {
+    let text = cold_text_of(250_000, CacheTtl::FiveMinutes, 6);
+    assert!(text.ends_with(COLD_BASE), "{text}");
+    let text = cold_text_of(120_000, CacheTtl::FiveMinutes, 6);
+    assert!(text.ends_with(COLD_BASE), "{text}");
+}
