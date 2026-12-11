@@ -155,6 +155,11 @@ impl Summary {
         let shadow = self.subagent_shadow.as_ref()?;
         Some((shadow.difference_usd, shadow.requests))
     }
+
+    /// The hint about the subagent model, if the shadow difference is large.
+    pub fn shadow_hint(&self) -> Option<&'static str> {
+        self.subagent_shadow.as_ref()?.hint
+    }
 }
 
 fn is_no_cost(usd: &f64) -> bool {

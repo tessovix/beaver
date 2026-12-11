@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::config::config_of;
 use super::decide::{Notice, Snapshot, decide, next_state, output, round_tokens};
 use super::input::{checked_transcript, read_input};
+use super::refresh::refresh_if_needed;
 use super::shadow;
 use super::store::{Event, append_event, events_path, load_states, save_states, state_path};
 use super::tail::read_tail;
@@ -27,6 +28,8 @@ pub struct Host<'a> {
     pub now_ms: u64,
     /// The environment variables.
     pub env: &'a dyn Fn(&str) -> Option<String>,
+    /// Starts the background refresh of the effort numbers. It must return at once.
+    pub refresh: &'a dyn Fn(),
 }
 
 /// Runs the hook. The result is the JSON text for standard output, or `None` for no output.
@@ -41,6 +44,9 @@ pub fn run(stdin: impl Read, host: &Host) -> Option<String> {
     let is_shadow = settings.saver.effort == EffortMode::Shadow;
     if !config.enabled && !is_shadow {
         return None;
+    }
+    if let (true, Some(dir)) = (is_shadow, host.data_dir.as_deref()) {
+        refresh_if_needed(dir, host.now_ms, host.refresh);
     }
     let input = read_input(stdin)?;
     let transcript = checked_transcript(&input.transcript_path, &host.roots)?;

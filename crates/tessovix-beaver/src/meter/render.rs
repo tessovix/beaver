@@ -151,6 +151,9 @@ fn shadow(out: &mut String, s: &Summary) {
         let _ = writeln!(out, "skipped (no price): {}", shadow.skipped_requests);
     }
     let _ = writeln!(out, "NOTE: {}", shadow.note);
+    if let Some(hint) = shadow.hint {
+        let _ = writeln!(out, "HINT: {hint}");
+    }
 }
 
 fn sessions(out: &mut String, s: &Summary) {

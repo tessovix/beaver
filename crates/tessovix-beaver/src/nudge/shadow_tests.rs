@@ -46,6 +46,8 @@ fn the_last_effort_of_the_tail_wins() {
     assert_eq!(last_effort_in(none.as_bytes(), false), None);
 }
 
+fn no_refresh() {}
+
 fn no_env(_: &str) -> Option<String> {
     None
 }
@@ -79,6 +81,7 @@ impl Fixture {
             data_dir: Some(self.data.clone()),
             now_ms: NOW_MS,
             env: &no_env,
+            refresh: &no_refresh,
         }
     }
 

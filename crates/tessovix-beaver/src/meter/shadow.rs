@@ -20,6 +20,16 @@ const SHADOW_TARGETS: [(&str, &str); 2] = [
 const SHADOW_NOTE: &str = "Shadow only. Nothing was changed. Quality was not measured, and the \
      cache of a new model starts empty, so the real saving can differ.";
 
+/// The hint about the default model of subagents.
+const SHADOW_HINT: &str = "Subagents that set no model use the model of the main chat. \
+     CLAUDE_CODE_SUBAGENT_MODEL sets their default model (for example sonnet). Beaver does not \
+     change your settings.";
+
+/// The least shadow difference in USD for the hint.
+const HINT_MIN_USD: f64 = 1.0;
+/// The least share of the cost of the period that the shadow difference must have for the hint.
+const HINT_MIN_SHARE: f64 = 0.10;
+
 /// One pair of models in the shadow.
 #[derive(Debug, Serialize)]
 pub(super) struct ShadowRow {
@@ -48,6 +58,15 @@ pub(super) struct SubagentShadow {
     /// Subagent requests of a mapped family that have no price or no target price.
     pub(super) skipped_requests: u64,
     pub(super) note: &'static str,
+    /// The hint about the subagent model. `None` if the difference is small.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) hint: Option<&'static str>,
+}
+
+/// The hint if the difference is at least 1 USD and at least 10% of the cost of the period.
+pub(super) fn hint_for(difference_usd: f64, period_cost_usd: f64) -> Option<&'static str> {
+    (difference_usd >= HINT_MIN_USD && difference_usd >= period_cost_usd * HINT_MIN_SHARE)
+        .then_some(SHADOW_HINT)
 }
 
 /// The shadow of the subagent requests. `None` if no subagent request has a cheaper model.
@@ -116,6 +135,7 @@ fn shadow_with(
         rows,
         skipped_requests,
         note: SHADOW_NOTE,
+        hint: None,
     })
 }
 
