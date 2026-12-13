@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "beaver hook context-nudge || true",
+            "command": "beaver hook context-nudge",
             "timeout": 5
           }
         ]
