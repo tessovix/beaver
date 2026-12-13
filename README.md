@@ -3,7 +3,14 @@
 Beaver is a token meter and a local proxy for AI coding agents. It runs on your machine. By
 Tessovix.
 
-**NOTE:** There is no release from this repository yet. Build from source.
+Install a release:
+
+```bash
+curl -fsSL https://beaver.tessovix.com/install.sh | sh   # Linux
+irm https://beaver.tessovix.com/install.ps1 | iex        # Windows (PowerShell)
+```
+
+Or build from source:
 
 ```bash
 cargo build --release -p tessovix-beaver
@@ -335,6 +342,19 @@ sends the request with your saved key. Your Claude requests do not go through Be
 The plugin starts `beaver mcp`. It has a skill, `delegate`, that tells Claude which tasks to give
 to a provider and to check each reply. It has one hook, the [context notice](#context-notice). It does not change `ANTHROPIC_BASE_URL`, and it
 does not read a sign-in file.
+
+**NOTE:** On Windows, Claude Code runs a hook with Git Bash, or with PowerShell when Git Bash is
+not installed. The hook command has no shell syntax, so it works in both. Put `beaver.exe` in your
+`PATH`; the installer does this.
+
+### Claude Desktop
+
+- **Code tab:** this is Claude Code. Beaver reads its logs only if the app writes them to
+  `.claude/projects` in your home directory. **NOTE:** This is not checked. The plugin and the
+  hook may not run in this tab. The tab signs in with a Claude account, so the proxy does not
+  apply (see [Proxy](#proxy)).
+- **Cowork and Chat:** not supported. Cowork does not read the `.claude` directory, and Beaver has
+  no log of these tabs to read.
 
 ```mermaid
 flowchart LR
