@@ -99,6 +99,18 @@ async fn run() -> Result<()> {
             println!("{}", app::saver::set_effort(&mode)?);
             Ok(())
         }
+        Cmd::Saver {
+            saver: SaverCmd::Route { mode },
+        } => {
+            println!("{}", app::saver::set_route(&mode)?);
+            Ok(())
+        }
+        Cmd::Hook {
+            hook: Hook::SubagentRoute,
+        } => {
+            app::route::hook();
+            Ok(())
+        }
         Cmd::Hook {
             hook: Hook::ContextNudge,
         } => {

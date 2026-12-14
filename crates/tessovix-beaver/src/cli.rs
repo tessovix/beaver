@@ -145,6 +145,9 @@ pub(crate) enum Cmd {
 pub(crate) enum Hook {
     /// Tell the user to run /clear or /compact before a costly turn (UserPromptSubmit hook).
     ContextNudge,
+    /// Record the model that Beaver would pick for a subagent (PreToolUse hook, tool `Agent`).
+    /// It changes nothing.
+    SubagentRoute,
 }
 
 #[derive(Subcommand)]
@@ -153,6 +156,11 @@ pub(crate) enum SaverCmd {
     /// the advice). `on` is not built.
     Effort {
         /// off, shadow, or ab.
+        mode: String,
+    },
+    /// The subagent route: off, or shadow (a record only). `on` needs a shadow result.
+    Route {
+        /// off or shadow.
         mode: String,
     },
 }

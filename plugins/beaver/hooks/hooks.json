@@ -10,6 +10,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "beaver hook subagent-route",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

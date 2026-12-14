@@ -32,7 +32,9 @@ cargo build --release -p tessovix-beaver
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
 | `beaver nudge status\|on\|off` | Say if the [context notice](#context-notice) is on, or turn it on or off |
 | `beaver saver effort off\|shadow\|ab` | Turn off, keep in shadow mode, or test (A/B), the [effort advice](#effort-advice-shadow-mode-and-ab-test) |
+| `beaver saver route off\|shadow` | Turn off, or keep in shadow mode, the subagent route. In shadow mode Beaver only records which model it would pick for a subagent. It changes no call |
 | `beaver hook context-nudge` | The hook of the plugin that shows the context notice. Claude Code runs it; you do not |
+| `beaver hook subagent-route` | The hook of the plugin that records the subagent route. Claude Code runs it; you do not. It stores no task text |
 | `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, off, or not asked yet, or save your answer |
 
 Beaver sends no usage data to Tessovix or to another party unless you answer yes to the
