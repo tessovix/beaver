@@ -998,6 +998,8 @@ the proxy and read the report.
   `export BEAVER_UID=$(id -u) BEAVER_GID=$(id -g)`. If you change the user later, remove the
   volumes with `docker compose down -v`. This deletes the Beaver settings, request rows, and
   saved hours.
+- `compose.yaml` passes `BEAVER_UID` and `BEAVER_GID` as build arguments. The image then gives the
+  config directories to that user, with mode `0700`.
 - The report reads the `projects` directory in the Claude Code directory, read-only. If you do
   not use Claude Code, set `BEAVER_CLAUDE_DIR` to a directory that has an empty `projects`
   directory.

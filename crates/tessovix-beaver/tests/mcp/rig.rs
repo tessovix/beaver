@@ -35,6 +35,10 @@ impl Provider {
         let app = Router::new().fallback(move |uri: Uri, headers: HeaderMap, body: Bytes| {
             let seen = seen.clone();
             async move {
+                // The health probe of Beaver is not a request of the test.
+                if uri.path() == "/_beaver/health" {
+                    return StatusCode::NOT_FOUND.into_response();
+                }
                 let body: Value = serde_json::from_slice(&body).unwrap_or_default();
                 let model = body["model"].as_str().unwrap_or_default().to_owned();
                 let authorization = headers

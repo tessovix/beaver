@@ -57,7 +57,10 @@ impl Mock {
             let key = bearer.or_else(|| value("x-api-key")).unwrap_or_default();
             let key = key.to_owned();
             let mut state = state.lock().unwrap();
-            let reply = if uri.path() == "/v1/models" {
+            // The health probe of Beaver is not a request of the test.
+            let reply = if uri.path() == "/_beaver/health" {
+                status(404)
+            } else if uri.path() == "/v1/models" {
                 Reply {
                     body: LIST.to_owned(),
                     ..status(200)

@@ -35,7 +35,7 @@ mod seller_tests;
 mod send;
 mod state;
 
-pub use health::healthy;
+pub use health::{healthy, is_beaver_at, is_local_beaver};
 pub use keys::watch_providers;
 pub use local::{LocalBackend, LocalBackendError};
 pub use reload::LocalSource;

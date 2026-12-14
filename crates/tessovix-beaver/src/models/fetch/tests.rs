@@ -21,7 +21,10 @@ async fn server(reply: fn() -> Response, wait: Duration) -> (u16, Seen) {
     let seen: Seen = Arc::default();
     let log = Arc::clone(&seen);
     let app = Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
-        log.lock().unwrap().push((uri.to_string(), headers));
+        // The health probe of Beaver is not a request for the list.
+        if uri.path() != "/_beaver/health" {
+            log.lock().unwrap().push((uri.to_string(), headers));
+        }
         async move {
             tokio::time::sleep(wait).await;
             reply()
@@ -77,6 +80,27 @@ async fn nothing_goes_to_the_port_of_the_proxy() {
     let error = fetch(&target(port), &[1, port], TIMEOUT).await;
     assert!(matches!(error, Err(FetchError::OwnAddress)));
     assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn nothing_goes_to_a_proxy_on_a_port_that_the_list_does_not_have() {
+    let seen: Seen = Arc::default();
+    let log = Arc::clone(&seen);
+    // This fake answers like the health route of a Beaver proxy.
+    let app = Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
+        log.lock().unwrap().push((uri.to_string(), headers));
+        async { "ok" }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let error = fetch(&target(port), &[], TIMEOUT).await;
+    assert!(matches!(error, Err(FetchError::OwnAddress)));
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .all(|(_, h)| !h.contains_key(header::AUTHORIZATION))
+    );
 }
 
 #[tokio::test]

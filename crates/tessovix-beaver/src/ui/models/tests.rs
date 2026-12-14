@@ -20,8 +20,11 @@ const LIST: &str = r#"{"data":[
 async fn provider(reply: &'static str) -> (u16, Arc<AtomicUsize>) {
     let hits = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&hits);
-    let app = Router::new().fallback(move || {
-        seen.fetch_add(1, Ordering::SeqCst);
+    let app = Router::new().fallback(move |uri: axum::http::Uri| {
+        // The health probe of Beaver is not a request for the list.
+        if uri.path() != "/_beaver/health" {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
         async move { reply }
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

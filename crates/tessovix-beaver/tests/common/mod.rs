@@ -61,7 +61,10 @@ impl Server {
         let next = Arc::clone(&reply);
         let app = Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
             let path = uri.to_string();
-            log.lock().unwrap().push(Seen { path, headers });
+            // The health probe of Beaver is not a request of the test.
+            if uri.path() != "/_beaver/health" {
+                log.lock().unwrap().push(Seen { path, headers });
+            }
             let to = to.lock().unwrap().clone();
             let body = next.lock().unwrap().clone();
             async move {

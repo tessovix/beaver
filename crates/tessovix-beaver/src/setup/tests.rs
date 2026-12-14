@@ -290,4 +290,31 @@ mod modes {
             std::fs::remove_dir_all(home).unwrap();
         }
     }
+
+    #[test]
+    fn a_symbolic_link_stays_a_link_and_its_target_gets_the_change() {
+        let home = tmp();
+        let real = home.join("dotfiles/settings.json");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, "{\"a\": 1}\n").unwrap();
+        let link = home.join(".claude/settings.json");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        go(Agent::ClaudeCode, &home, false).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(read_json(&real)["env"]["ANTHROPIC_BASE_URL"], URL);
+        assert!(home.join("dotfiles/settings.json.beaver-bak").exists());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_broken_symbolic_link_is_an_error_and_stays_a_link() {
+        let home = tmp();
+        let link = home.join(".claude/settings.json");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(home.join("missing.json"), &link).unwrap();
+        assert!(go(Agent::ClaudeCode, &home, false).is_err());
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }

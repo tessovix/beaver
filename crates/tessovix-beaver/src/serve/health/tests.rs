@@ -30,3 +30,27 @@ async fn a_port_with_no_server_or_no_health_route_is_not_healthy() {
     drop(closed);
     assert!(!healthy(port).await);
 }
+
+#[tokio::test]
+async fn a_beaver_proxy_on_any_local_port_is_found_and_other_hosts_are_not() {
+    let port = server("ok").await;
+    let local = |base: String, port: Option<u16>| Upstream {
+        provider: "p".to_owned(),
+        base,
+        auth: (
+            axum::http::header::AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Bearer sk-invented"),
+        ),
+        seller: None,
+        direct: true,
+        local_port: port,
+        free_only: false,
+        list: None,
+        keys: Vec::new(),
+    };
+    assert!(is_local_beaver(&local(format!("http://localhost:{port}"), Some(port))).await);
+    let other = server("not beaver").await;
+    assert!(!is_local_beaver(&local(format!("http://127.0.0.1:{other}"), Some(other))).await);
+    // A remote address is never probed.
+    assert!(!is_local_beaver(&local("https://api.example.com".to_owned(), None)).await);
+}
