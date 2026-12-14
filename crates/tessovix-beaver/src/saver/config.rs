@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::route::RouteMode;
+
 /// The mode of the effort saver.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,4 +62,7 @@ pub struct SaverSettings {
     /// The mode of the effort saver.
     #[serde(default)]
     pub effort: EffortMode,
+    /// The mode of the subagent route.
+    #[serde(default)]
+    pub route: RouteMode,
 }
