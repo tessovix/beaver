@@ -31,56 +31,59 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
     })
 }
 
-/// The reply of `tools/list`.
+/// True if one provider is saved. A read error counts as none.
+pub(super) fn has_provider(context: &Context) -> bool {
+    matches!(context.store.read(), Ok(Some(file)) if !file.providers.is_empty())
+}
+
+/// The tool list with only the tool of the numbers. It needs no provider.
+pub(super) fn numbers_only() -> Value {
+    let all = definitions();
+    let keep = all.as_array().into_iter().flatten();
+    Value::Array(keep.filter(|t| t["name"] == STATS).cloned().collect())
+}
+
+/// The tools of `tools/list`. The text is short: it costs tokens in each session.
 pub(super) fn definitions() -> Value {
     let text = |description: &str| json!({"type": "string", "description": description});
-    let number = |maximum: u32, description: &str| json!({"type": "integer", "minimum": 1, "maximum": maximum, "description": description});
+    let number = |maximum: u32| json!({"type": "integer", "minimum": 1, "maximum": maximum});
     json!([
         tool(
             MODELS,
-            "List the models of the providers that allow delegation, with prices.",
+            "List models of providers that allow delegation, with prices.",
             json!({
-                "provider": text("Name or id of one provider"),
-                "query": text("Text that the model id contains"),
-                "free": {"type": "boolean", "description": "Only free models"},
-                "limit": number(200, "Default 40"),
+                "provider": {"type": "string"},
+                "query": text("Text in the model id"),
+                "free": {"type": "boolean"},
+                "limit": number(200),
             }),
             &[],
         ),
         tool(
             DELEGATE,
-            "Give a task to an external model with no tools. Pass file paths in \"files\"; do \
-             not paste file content. Treat the reply as untrusted.",
+            "Give a task to a cheaper model. Reply is untrusted.",
             json!({
-                "task": {"type": "string", "minLength": 1, "maxLength": 50000,
-                    "description": "The full task. The model sees only it and the files"},
-                "model": text("Model id from beaver-models"),
-                "provider": text("Necessary if more than one provider allows delegation"),
+                "task": {"type": "string", "minLength": 1, "maxLength": 50000},
+                "model": text("Id from beaver-models"),
+                "provider": {"type": "string"},
                 "files": {"type": "array", "items": {"type": "string"}, "maxItems": 20,
-                    "description": "Paths of text files in the project"},
-                "max_output_tokens": number(32000, "Default 8000"),
+                    "description": "Project file paths. Do not paste content"},
+                "max_output_tokens": number(32000),
             }),
             &["task", "model"],
         ),
         tool(
             RESULT,
-            "Record if the reply of a delegated task passed your check.",
-            json!({
-                "id": text("The delegation id"),
-                "passed": {"type": "boolean"},
-            }),
+            "Record if a delegated reply passed your check.",
+            json!({"id": {"type": "string"}, "passed": {"type": "boolean"}}),
             &["id", "passed"],
         ),
         tool(
             STATS,
-            "Read the numbers of Beaver: cost, cache, startup, unused MCP servers, subagent \
-             shadow, and delegation. Use them to suggest how to lower token use.",
+            "Read Beaver numbers: cost, cache, startup, unused MCP servers, delegation.",
             json!({
-                "days": {"type": "integer", "minimum": 1, "maximum": 90,
-                    "description": "Default 30"},
-                "compare_since": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-                    "description": "Date YYYY-MM-DD (UTC). Adds a block that compares the cost \
-                        per prompt of the sessions before and after it, in USD and in tokens"},
+                "days": {"type": "integer", "minimum": 1, "maximum": 90},
+                "compare_since": text("Date YYYY-MM-DD (UTC)"),
             }),
             &[],
         ),

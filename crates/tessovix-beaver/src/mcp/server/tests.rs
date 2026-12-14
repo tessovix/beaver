@@ -38,19 +38,24 @@ fn start() -> Client {
     let (replies, output) = mpsc::channel(64);
     let release = Arc::new(Notify::new());
     let wait = Arc::clone(&release);
-    let server = tokio::spawn(serve(lines, replies, move |name, arguments| {
-        let wait = Arc::clone(&wait);
-        async move {
-            if arguments["slow"] == true {
-                wait.notified().await;
+    let server = tokio::spawn(serve(
+        lines,
+        replies,
+        || true,
+        move |name, arguments| {
+            let wait = Arc::clone(&wait);
+            async move {
+                if arguments["slow"] == true {
+                    wait.notified().await;
+                }
+                if arguments["fail"] == true {
+                    Err(format!("{name} failed"))
+                } else {
+                    Ok(name)
+                }
             }
-            if arguments["fail"] == true {
-                Err(format!("{name} failed"))
-            } else {
-                Ok(name)
-            }
-        }
-    }));
+        },
+    ));
     Client {
         input,
         output,
