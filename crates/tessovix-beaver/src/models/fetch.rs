@@ -76,6 +76,9 @@ pub async fn fetch(
     {
         return Err(FetchError::OwnAddress);
     }
+    if crate::serve::is_local_beaver(upstream).await {
+        return Err(FetchError::OwnAddress);
+    }
     let mut builder = client_builder().timeout(timeout);
     if upstream.direct {
         builder = builder.no_proxy();

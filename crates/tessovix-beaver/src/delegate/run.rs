@@ -207,6 +207,10 @@ pub async fn delegate(context: Arc<Context>, task: Task) -> Result<String, Deleg
     let plan = tokio::task::spawn_blocking(move || prepare(&files, &task, now_ms()))
         .await
         .map_err(|_| DelegateError::Stopped)??;
+    // The port list of `prepare` knows only some ports. This probe finds a proxy on any port.
+    if crate::serve::is_local_beaver(&plan.upstream).await {
+        return Err(DelegateError::OwnAddress);
+    }
     let (id, time_ms) = (plan.call.id.clone(), plan.call.time_ms);
     let mut pending = Pending::new(context.records.clone(), plan.call);
     let sent = send::send(&plan.upstream, &plan.body, &plan.keys, send::TIMEOUT);

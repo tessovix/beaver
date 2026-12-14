@@ -2,7 +2,12 @@
 # The container cannot change the files of your agents. Add compose.agents.yaml to permit that.
 services:
   beaver:
-    build: .
+    build:
+      context: .
+      # The config directories of the image belong to this user, with mode 0700.
+      args:
+        BEAVER_UID: "${BEAVER_UID:-1000}"
+        BEAVER_GID: "${BEAVER_GID:-1000}"
     # Linux: set BEAVER_UID and BEAVER_GID to your user, so that you own the files.
     user: "${BEAVER_UID:-1000}:${BEAVER_GID:-1000}"
     # WARNING: Keep `127.0.0.1:`. Without it, the network can reach the proxy and the report.

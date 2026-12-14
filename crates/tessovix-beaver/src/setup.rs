@@ -78,9 +78,21 @@ fn backup_path(path: &Path) -> PathBuf {
     PathBuf::from(backup)
 }
 
+/// The file to write for `path`. A symbolic link gives its target, so that the rename never
+/// replaces the link. A link with no target is an error.
+fn resolve_link(path: &Path) -> Result<PathBuf> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_symlink() => std::fs::canonicalize(path)
+            .with_context(|| format!("{} is a link to a missing file", path.display())),
+        _ => Ok(path.to_owned()),
+    }
+}
+
 /// Writes `data` to `path` through a temp file in the same dir. Makes a backup of an existing
-/// file first, if no backup exists.
+/// file first, if no backup exists. If `path` is a symbolic link, it writes the target.
 fn write_with_backup(path: &Path, data: &str) -> Result<()> {
+    let path = resolve_link(path)?;
+    let path = path.as_path();
     let dir = path
         .parent()
         .ok_or_else(|| anyhow!("config path has no parent"))?;

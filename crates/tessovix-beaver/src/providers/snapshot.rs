@@ -41,6 +41,15 @@ pub struct Upstream {
     pub keys: Vec<Candidate>,
 }
 
+impl Upstream {
+    /// `host:port` of the base address if its host is this machine, else `None`.
+    pub fn local_host_and_port(&self) -> Option<String> {
+        let port = self.local_port?;
+        let url = Url::parse(&self.base).ok()?;
+        Some(format!("{}:{port}", url.host_str()?))
+    }
+}
+
 /// One key that a request with rotation can use. Its `Debug` output shows only the id.
 pub struct Candidate {
     /// Key id.
