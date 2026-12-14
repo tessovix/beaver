@@ -10,7 +10,8 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, Id, JoinSet};
 
 use super::{
-    Action, INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, failure, handle, tool_reply, tools,
+    Action, INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, failure, handle, tool_list, tool_reply,
+    tools,
 };
 use crate::delegate::Context;
 
@@ -66,10 +67,16 @@ struct Running {
     task: AbortHandle,
 }
 
-/// Reads each line, and sends each reply. `call` runs one tool. It returns at the end of the
-/// input, and stops the calls that still run.
-async fn serve<F, Fut>(mut input: mpsc::Receiver<Input>, output: mpsc::Sender<String>, call: F)
-where
+/// Reads each line, and sends each reply. `call` runs one tool. `has_provider` tells if a
+/// provider is saved, each time that the client asks for the tool list. It returns at the end of
+/// the input, and stops the calls that still run.
+async fn serve<F, Fut, P>(
+    mut input: mpsc::Receiver<Input>,
+    output: mpsc::Sender<String>,
+    has_provider: P,
+    call: F,
+) where
+    P: Fn() -> bool,
     F: Fn(String, Value) -> Fut,
     Fut: Future<Output = Result<String, String>> + Send + 'static,
 {
@@ -90,6 +97,7 @@ where
                 };
                 match action {
                     Action::Reply(reply) => Some(reply),
+                    Action::List(id) => Some(tool_list(&id, has_provider())),
                     Action::Nothing => None,
                     Action::Cancel(id) => {
                         if let Some(old) = running.remove(&id.to_string()) {
@@ -169,9 +177,13 @@ pub async fn run(context: Context) -> io::Result<()> {
         Ok(())
     });
     let context = Arc::new(context);
-    serve(input, output, move |name, arguments| {
-        tools::call(Arc::clone(&context), name, arguments)
-    })
+    let listing = Arc::clone(&context);
+    serve(
+        input,
+        output,
+        move || tools::has_provider(&listing),
+        move |name, arguments| tools::call(Arc::clone(&context), name, arguments),
+    )
     .await;
     let written = tokio::task::spawn_blocking(move || writer.join()).await;
     match written {

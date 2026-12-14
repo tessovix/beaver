@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Give a small, self-contained, checkable task (tests, docs, summaries, bulk renames, boilerplate) to a cheaper model of a Beaver provider, to save tokens. Use before writing such text yourself.
+description: Give a small, checkable task (tests, docs, summaries, bulk edits) to a cheaper Beaver provider model to save tokens.
 ---
 
 # Delegate a task with Beaver

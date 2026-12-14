@@ -31,6 +31,8 @@ enum Action {
         name: String,
         arguments: Value,
     },
+    /// The tool list. The server decides what it holds.
+    List(Value),
     /// Stop the call with this request id.
     Cancel(Value),
     Nothing,
@@ -60,6 +62,17 @@ fn initialize(params: Option<&Value>) -> Value {
         "capabilities": {"tools": {}},
         "serverInfo": {"name": "beaver", "version": env!("CARGO_PKG_VERSION")},
     })
+}
+
+/// The reply of `tools/list`. With no saved provider the delegation tools cannot work, so the
+/// list holds only the tool of the numbers: the model reads less tool text.
+fn tool_list(id: &Value, has_provider: bool) -> Value {
+    let tools = if has_provider {
+        tools::definitions()
+    } else {
+        tools::numbers_only()
+    };
+    success(id, json!({"tools": tools}))
 }
 
 fn call(id: Value, params: Option<&Value>) -> Action {
@@ -112,7 +125,7 @@ fn handle(line: &[u8]) -> Action {
     match method {
         "initialize" => Action::Reply(success(id, initialize(params))),
         "ping" => Action::Reply(success(id, json!({}))),
-        "tools/list" => Action::Reply(success(id, json!({"tools": tools::definitions()}))),
+        "tools/list" => Action::List(id.clone()),
         "tools/call" => call(id.clone(), params),
         _ => Action::Reply(failure(id, NO_METHOD, "unknown method")),
     }

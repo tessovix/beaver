@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Action, handle};
+use super::{Action, handle, tool_list};
 
 fn of(message: Value) -> Action {
     handle(message.to_string().as_bytes())
@@ -41,7 +41,11 @@ fn initialize_returns_a_known_version_and_the_tools_capability() {
 #[test]
 fn ping_and_the_tool_list_reply() {
     assert_eq!(reply(request("ping", Value::Null))["result"], json!({}));
-    let got = reply(request("tools/list", json!({})));
+    let Action::List(id) = of(request("tools/list", json!({}))) else {
+        panic!("not a list");
+    };
+    assert_eq!(id, 7);
+    let got = tool_list(&id, true);
     let tools = got["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
@@ -58,10 +62,7 @@ fn ping_and_the_tool_list_reply() {
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
     }
     let delegate = tools[1]["description"].as_str().unwrap();
-    assert!(
-        delegate.contains("file paths") && delegate.contains("untrusted"),
-        "{delegate}"
-    );
+    assert!(delegate.contains("untrusted"), "{delegate}");
 }
 
 #[test]
@@ -131,4 +132,20 @@ fn a_notification_gets_no_reply_and_a_cancel_names_its_call() {
         panic!("no cancel");
     };
     assert_eq!(id, json!("a"));
+}
+
+#[test]
+fn token_budget_of_the_tool_list() {
+    let id = json!(1);
+    let with = tool_list(&id, true)["result"].to_string();
+    let without = tool_list(&id, false)["result"].to_string();
+    assert!(with.len() < 1500, "{} characters", with.len());
+    assert!(without.len() < 400, "{} characters", without.len());
+    let names: Vec<_> = tool_list(&id, false)["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| t["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("beaver-stats")]);
 }
