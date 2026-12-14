@@ -349,12 +349,37 @@ not installed. The hook command has no shell syntax, so it works in both. Put `b
 
 ### Claude Desktop
 
-- **Code tab:** this is Claude Code. Beaver reads its logs only if the app writes them to
-  `.claude/projects` in your home directory. **NOTE:** This is not checked. The plugin and the
-  hook may not run in this tab. The tab signs in with a Claude account, so the proxy does not
-  apply (see [Proxy](#proxy)).
-- **Cowork and Chat:** not supported. Cowork does not read the `.claude` directory, and Beaver has
-  no log of these tabs to read.
+The plugin is for people who use a Claude subscription (Pro, Max, Team, Enterprise). Their requests
+do not go through the proxy. Install the `beaver` program first, and put it in your `PATH`.
+
+**Add the plugin by link, in the app:**
+
+1. Open **Customize**, then **Plugins**.
+2. Select **Add**, then **Add marketplace**.
+3. Type `tessovix/beaver` (or `https://github.com/tessovix/beaver`), then add the plugin
+   `beaver`.
+
+- **Code tab:** it is Claude Code. Select **+** next to the prompt box, then **Add plugins**. Or
+  type `/plugin marketplace add tessovix/beaver` in a session.
+- **Pro and Max:** you add the marketplace yourself.
+- **Team and Enterprise:** an Owner can limit the marketplaces and plugins that members can add
+  (managed settings `strictKnownMarketplaces`, `blockedMarketplaces`). If the add is refused, ask
+  an Owner to allow `tessovix/beaver`.
+- No `claude://` link that installs a plugin exists in the Claude documents.
+
+**CAUTION:** Do not use **Add custom connector** (the admin page of connectors, or **Customize**,
+then **Connectors**). That form asks for the address of a remote MCP server, for example
+`https://mcp.example.com/mcp`, and all members of the organization can then use it. Beaver has no
+remote server. `beaver mcp` is local and uses standard input and output. A remote connector runs
+in the cloud of Claude, so it can not reach a program on your machine. Use the plugin steps above.
+
+**NOTE:** These points are not checked on a real app. The Claude documents do not say if
+`beaver` is found in `PATH` for a plugin server, or that the hook runs in the Code tab. Plugins do
+not run in WSL sessions of the app. Beaver reads logs only from `.claude/projects` in your home
+directory, and only if the Code tab writes them there.
+
+**Cowork and Chat:** the meter does not work. Cowork does not read the `.claude` directory, and
+Beaver has no log of these tabs to read.
 
 ```mermaid
 flowchart LR
