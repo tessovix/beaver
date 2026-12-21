@@ -1,6 +1,7 @@
 //! The download over HTTP.
 
 use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::redirect::Policy;
@@ -12,6 +13,12 @@ use super::install::Fetch;
 
 /// The download base URL of the newest release.
 pub const DEFAULT_BASE: &str = "https://beaver.tessovix.com/dl/beaver/latest";
+/// The GitHub download base. The site redirects each file name to it, so the file names match.
+/// It is a fixed constant: it never comes from user input or from the environment.
+///
+/// The host is not trusted. `install` checks the Ed25519 signature of `update.manifest` and the
+/// SHA-256 digests of the files after the download, for each host.
+pub const FALLBACK_BASE: &str = "https://github.com/tessovix/beaver/releases/latest/download";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The time for a whole update, from the first request to the last byte.
 pub(super) const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -48,6 +55,10 @@ pub(super) fn base_url(replacement: Option<&str>) -> Result<String, UpdateError>
 pub struct HttpFetch {
     client: Client,
     base: String,
+    /// The second base. It is set only for the default base.
+    fallback: Option<String>,
+    /// True after the notice about the fallback was printed.
+    has_notified: AtomicBool,
     handle: Handle,
     deadline: Instant,
 }
@@ -74,11 +85,39 @@ impl HttpFetch {
         if base != DEFAULT_BASE {
             eprintln!("Warning: Beaver downloads the update from {base} (TVX_DL_BASE).");
         }
+        let fallback = (base == DEFAULT_BASE).then(|| FALLBACK_BASE.to_owned());
         Ok(Self {
             client,
             base,
+            fallback,
+            has_notified: AtomicBool::new(false),
             handle,
             deadline,
+        })
+    }
+
+    /// Test only: replaces the fallback base, which can be a loopback http base.
+    #[cfg(test)]
+    pub(super) fn with_fallback(mut self, base: String) -> Self {
+        self.fallback = Some(base);
+        self
+    }
+
+    /// Test only: true if the notice about the fallback was printed.
+    #[cfg(test)]
+    pub(super) fn has_notified(&self) -> bool {
+        self.has_notified.load(Ordering::SeqCst)
+    }
+
+    /// Sends the request for `name` to `base`.
+    fn send(&self, base: &str, name: &str) -> Result<Response, reqwest::Error> {
+        // The async block builds the request inside the runtime: its timer needs the context.
+        self.handle.block_on(async {
+            self.client
+                .get(format!("{base}/{name}"))
+                .timeout(remaining(self.deadline))
+                .send()
+                .await
         })
     }
 }
@@ -89,16 +128,22 @@ impl Fetch for HttpFetch {
             name: name.to_owned(),
             source,
         };
-        let url = format!("{}/{name}", self.base);
-        let response = self
-            .handle
-            .block_on(
-                self.client
-                    .get(url)
-                    .timeout(remaining(self.deadline))
-                    .send(),
-            )
-            .map_err(|error| download(io::Error::other(error)))?;
+        let response = match self.send(&self.base, name) {
+            Ok(response) => response,
+            Err(first) => {
+                let Some(fallback) = &self.fallback else {
+                    return Err(download(io::Error::other(first)));
+                };
+                if !self.has_notified.swap(true, Ordering::SeqCst) {
+                    eprintln!("Beaver: cannot reach beaver.tessovix.com. Trying GitHub.");
+                }
+                self.send(fallback, name).map_err(|second| {
+                    download(io::Error::other(format!(
+                        "beaver.tessovix.com: {first}; github.com: {second}"
+                    )))
+                })?
+            }
+        };
         if !response.status().is_success() {
             let status = response.status();
             return Err(download(io::Error::other(format!("status {status}"))));
