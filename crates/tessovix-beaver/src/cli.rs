@@ -158,9 +158,9 @@ pub(crate) enum SaverCmd {
         /// off, shadow, or ab.
         mode: String,
     },
-    /// The subagent route: off, or shadow (a record only). `on` needs a shadow result.
+    /// The subagent route: off, shadow (a record only), or on (set the model). `on` needs 30 records.
     Route {
-        /// off or shadow.
+        /// off, shadow, or on.
         mode: String,
     },
 }

@@ -38,6 +38,19 @@ pub struct RouteEvent {
     pub explicit_model: Option<String>,
     /// The model that Beaver would pick.
     pub advised: Advice,
+    /// In mode `on`: true if the hook changed the model of the call. Old files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routed: Option<bool>,
+}
+
+/// The agent type from the fixed list, or `custom`. The list is the same for the record and the
+/// advice.
+pub fn agent_name(subagent_type: &str) -> &'static str {
+    KNOWN_AGENTS
+        .iter()
+        .find(|known| **known == subagent_type)
+        .copied()
+        .unwrap_or(CUSTOM)
 }
 
 impl RouteEvent {
@@ -50,11 +63,7 @@ impl RouteEvent {
         explicit_model: Option<&str>,
         advised: Advice,
     ) -> Self {
-        let agent = if KNOWN_AGENTS.contains(&subagent_type) {
-            subagent_type
-        } else {
-            CUSTOM
-        };
+        let agent = agent_name(subagent_type);
         let explicit_model = explicit_model.map(|model| {
             if KNOWN_MODELS.contains(&model) {
                 model
@@ -70,7 +79,14 @@ impl RouteEvent {
             kind,
             explicit_model,
             advised,
+            routed: None,
         }
+    }
+
+    /// The record with the field `routed` set.
+    pub fn with_routed(mut self, routed: bool) -> Self {
+        self.routed = Some(routed);
+        self
     }
 }
 
