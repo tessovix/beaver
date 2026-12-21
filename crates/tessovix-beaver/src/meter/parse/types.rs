@@ -79,6 +79,8 @@ pub(in crate::meter) struct Request {
 #[derive(Debug, Clone, Default)]
 pub(in crate::meter) struct ToolResult {
     pub(in crate::meter) is_error: bool,
+    /// The error text is a denial of a hook. The text itself is never kept.
+    pub(in crate::meter) hook_denied: bool,
     pub(in crate::meter) chars: u64,
     /// The time of the line of the result. The collector sets it.
     pub(in crate::meter) ts_ms: u64,
