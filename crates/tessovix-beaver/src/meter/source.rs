@@ -10,6 +10,7 @@ use super::collect::Records;
 use super::compare;
 use super::files::scan_with;
 use super::nudges::{self, Nudges};
+use super::route_shadow;
 use super::tasks::advice::Saver;
 use super::tasks::{self, git};
 use super::{
@@ -131,6 +132,7 @@ impl Source {
             nudge_dir.filter(|_| all_projects && self.format == LogFormat::ClaudeCode)
         {
             summary.nudges = nudge_block(&records, dir, since_ms);
+            summary.route_shadow = route_shadow::of_dir(dir, since_ms);
         }
         if let Some(file) = history {
             let scanned = hours::of_records(&records, &self.prices);

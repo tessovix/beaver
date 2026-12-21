@@ -181,6 +181,11 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         tools: tool_rows(records),
         totals,
         failure_loops: failures.then_some(records.failure_loops),
+        hook_denied_calls: records
+            .tool_results
+            .values()
+            .filter(|r| r.hook_denied)
+            .count() as u64,
         non_standard_speed_requests: count(|r| r.other_speed),
         multi_iteration_requests: count(|r| r.many_iterations),
         unpriced_models: unpriced.into_iter().collect(),
@@ -203,6 +208,7 @@ pub fn summarize(records: &Records, prices: &Prices) -> Summary {
         carry: carry::of_records(records, prices, all.total_usd()),
         idle_gaps: gaps::of_records(records, prices, all.total_usd()),
         nudges: None,
+        route_shadow: None,
         note: format.note(),
     }
 }
@@ -278,7 +284,8 @@ fn tool_rows(records: &Records) -> Vec<ToolRow> {
             .get(id)
             .map_or(UNKNOWN, |c| c.name.as_str());
         let row = tools.entry(name).or_default();
-        *row.errors.get_or_insert(0) += u64::from(result.is_error);
+        *row.errors.get_or_insert(0) += u64::from(result.is_error && !result.hook_denied);
+        row.hook_denied += u64::from(result.hook_denied);
         row.est_result_tokens = row.est_result_tokens.saturating_add(result.chars);
     }
     let failures = records.format.records_tool_failures();

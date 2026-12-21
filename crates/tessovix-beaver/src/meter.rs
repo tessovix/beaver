@@ -25,6 +25,7 @@ mod opencode;
 mod parse;
 mod quota;
 mod render;
+mod route_shadow;
 mod rows;
 mod shadow;
 mod source;
@@ -34,6 +35,8 @@ mod tasks;
 pub(crate) mod time;
 mod trace;
 
+#[cfg(test)]
+mod hook_denied_tests;
 #[cfg(test)]
 mod summary_tests;
 #[cfg(test)]

@@ -9,6 +9,7 @@ use super::gaps;
 use super::heatmap;
 use super::nudges;
 use super::parse::UNKNOWN;
+use super::route_shadow;
 use super::rows::{Group, Summary};
 use super::startup;
 use super::time::format_utc;
@@ -31,6 +32,7 @@ pub fn to_text(summary: &Summary, zone: &TimeZone) -> String {
     gaps::section(&mut out, summary.idle_gaps.as_ref());
     nudges::section(&mut out, summary.nudges.as_ref());
     shadow(&mut out, summary);
+    route_shadow::section(&mut out, summary.route_shadow.as_ref());
     sessions(&mut out, summary);
     tools(&mut out, summary);
     heatmap::section(&mut out, &summary.hours, zone);
@@ -194,6 +196,7 @@ fn tools(out: &mut String, s: &Summary) {
         );
     }
     let _ = writeln!(out, "failure loops: {}", known(s.failure_loops));
+    hook_denied(out, s);
 }
 
 /// One block for each quota snapshot.
@@ -276,4 +279,23 @@ fn footer(out: &mut String, s: &Summary) {
         );
     }
     let _ = writeln!(out, "NOTE: {}", s.note);
+}
+
+/// The calls that a hook blocked, with the count for each tool. Omitted if there is none.
+fn hook_denied(out: &mut String, s: &Summary) {
+    if s.hook_denied_calls == 0 {
+        return;
+    }
+    let mut tools: Vec<_> = s.tools.iter().filter(|t| t.hook_denied > 0).collect();
+    tools.sort_by(|a, b| b.hook_denied.cmp(&a.hook_denied).then(a.name.cmp(&b.name)));
+    let list: Vec<String> = tools
+        .iter()
+        .map(|t| format!("{} {}", t.name, t.hook_denied))
+        .collect();
+    let _ = writeln!(
+        out,
+        "calls blocked by a hook: {} ({})",
+        s.hook_denied_calls,
+        list.join(", ")
+    );
 }

@@ -48,14 +48,27 @@ pub(in crate::meter) fn tool_results(content: Option<&Value>) -> Vec<(String, To
         .filter(|b| is_type(b, "tool_result"))
         .filter_map(|b| {
             let id = b.get("tool_use_id")?.as_str()?;
+            let is_error = b.get("is_error").and_then(Value::as_bool).unwrap_or(false);
             let result = ToolResult {
-                is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+                is_error,
+                hook_denied: is_error && is_hook_denial(b.get("content")),
                 chars: text_chars(b.get("content")),
                 ..ToolResult::default()
             };
             Some((id.to_owned(), result))
         })
         .collect()
+}
+
+/// True if the first text of a result is a denial of a hook (`PreToolUse:` ... `hook error`).
+fn is_hook_denial(content: Option<&Value>) -> bool {
+    let first = content.and_then(|c| match c {
+        Value::String(text) => Some(text.as_str()),
+        _ => blocks(content).find_map(|b| b.get("text").and_then(Value::as_str)),
+    });
+    first.is_some_and(|text| {
+        text.trim_start().starts_with("PreToolUse:") && text.contains("hook error")
+    })
 }
 
 /// Characters of a result: a string, or the text blocks of a list.

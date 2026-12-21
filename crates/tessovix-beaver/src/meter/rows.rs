@@ -58,6 +58,9 @@ pub(super) struct ToolRow {
     pub(super) calls: u64,
     /// `None` if the logs do not record a failed tool call.
     pub(super) errors: Option<u64>,
+    /// Calls that a hook blocked. They are not in `errors`. Left out if 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(super) hook_denied: u64,
     pub(super) est_result_tokens: u64,
 }
 
@@ -91,6 +94,9 @@ pub struct Summary {
     pub(super) tools: Vec<ToolRow>,
     /// `None` if the logs do not record a failed tool call.
     pub(super) failure_loops: Option<u64>,
+    /// All tool calls that a hook blocked. Left out if 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(super) hook_denied_calls: u64,
     /// Requests whose speed is not "standard". Their price can be higher than the list price.
     pub(super) non_standard_speed_requests: u64,
     /// Requests with more than 1 iteration. Only their top level counters count.
@@ -138,6 +144,8 @@ pub struct Summary {
     /// The context notices of the hook and the resets after them. `None` if no notice exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) nudges: Option<super::nudges::Nudges>,
+    /// The subagent route in shadow mode. `None` if the route file is missing.
+    pub(super) route_shadow: Option<super::route_shadow::RouteShadow>,
     pub(super) note: &'static str,
 }
 
