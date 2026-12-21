@@ -11,6 +11,7 @@ use super::*;
 use crate::catalog::testkit::Signer;
 
 mod check;
+mod http;
 mod install;
 mod manifest;
 mod skip;
