@@ -161,19 +161,16 @@ fn the_repository_numbers_win_and_a_missing_repository_uses_all() {
 }
 
 #[test]
-fn the_switch_takes_off_and_shadow_and_refuses_on() {
+fn the_switch_takes_off_shadow_ab_and_on() {
     assert_eq!(EffortMode::parse("off"), Ok(EffortMode::Off));
     assert_eq!(EffortMode::parse("shadow"), Ok(EffortMode::Shadow));
-    assert_eq!(EffortMode::parse("on"), Err(ModeError::OnNotBuilt));
-    assert!(
-        ModeError::OnNotBuilt
-            .to_string()
-            .contains("on needs an A/B result")
-    );
+    assert_eq!(EffortMode::parse("ab"), Ok(EffortMode::Ab));
+    assert_eq!(EffortMode::parse("on"), Ok(EffortMode::On));
     assert_eq!(EffortMode::parse("ON"), Err(ModeError::Unknown));
     assert_eq!(SaverSettings::default().effort, EffortMode::Shadow);
     let on = serde_json::from_str::<SaverSettings>(r#"{"effort":"on"}"#);
-    assert!(on.is_err());
+    assert!(on.is_ok());
+    assert_eq!(on.unwrap().effort, EffortMode::On);
 }
 
 struct TempDir(std::path::PathBuf);

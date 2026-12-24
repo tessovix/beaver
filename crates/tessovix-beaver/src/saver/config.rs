@@ -15,16 +15,15 @@ pub enum EffortMode {
     Shadow,
     /// An A/B test: the hook keeps a record, and shows one line to the half of the sessions.
     Ab,
+    /// The hook shows the advice to every session, once per session.
+    On,
 }
 
 /// Why a mode name is not accepted.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ModeError {
-    /// The mode `on` is not built.
-    #[error("on needs an A/B result: use off, shadow, or ab")]
-    OnNotBuilt,
     /// The name is not a mode.
-    #[error("the mode must be off, shadow, or ab")]
+    #[error("the mode must be off, shadow, ab, or on")]
     Unknown,
 }
 
@@ -40,7 +39,7 @@ impl EffortMode {
             "off" => Ok(Self::Off),
             "shadow" => Ok(Self::Shadow),
             "ab" => Ok(Self::Ab),
-            "on" => Err(ModeError::OnNotBuilt),
+            "on" => Ok(Self::On),
             _ => Err(ModeError::Unknown),
         }
     }
@@ -51,6 +50,7 @@ impl EffortMode {
             Self::Off => "off",
             Self::Shadow => "shadow",
             Self::Ab => "ab",
+            Self::On => "on",
         }
     }
 }

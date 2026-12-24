@@ -44,8 +44,16 @@ pub struct Host<'a> {
     pub env: &'a dyn Fn(&str) -> Option<String>,
 }
 
-/// Runs the hook. It prints nothing and each failure is silent: the hook never changes the call.
-pub fn run(stdin: impl Read, host: &Host) {
+/// The result of a hook run.
+pub struct HookResult {
+    /// JSON to print to stdout: a tool_input override. `None` for no output.
+    pub output: Option<String>,
+}
+
+/// Runs the hook. In shadow mode it records the advice and prints nothing. In on mode it also
+/// prints JSON that overrides the model of the subagent. Each failure is silent.
+pub fn run(stdin: impl Read, host: &Host) -> HookResult {
+    let no_output = HookResult { output: None };
     let mode = match &host.settings_file {
         Some(path) => Settings::load(path)
             .map(|s| s.saver.route)
@@ -53,32 +61,32 @@ pub fn run(stdin: impl Read, host: &Host) {
         None => RouteMode::default(),
     };
     if mode == RouteMode::Off || (host.env)(ROUTE_VAR).as_deref() == Some("0") {
-        return;
+        return no_output;
     }
     let Some(data_dir) = host.data_dir.as_deref() else {
-        return;
+        return no_output;
     };
     let mut bytes = Vec::new();
     if stdin.take(MAX_INPUT_BYTES).read_to_end(&mut bytes).is_err() {
-        return;
+        return no_output;
     }
     let Ok(raw) = serde_json::from_slice::<Raw>(&bytes) else {
-        return;
+        return no_output;
     };
     let (Some(session_id), Some(input)) = (raw.session_id, raw.tool_input) else {
-        return;
+        return no_output;
     };
     if session_id.is_empty()
         || session_id.chars().count() > MAX_SESSION_CHARS
         || session_id.chars().any(char::is_control)
     {
-        return;
+        return no_output;
     }
     let subagent_type = input.subagent_type.unwrap_or_default();
     let kind = classify(&input.description.unwrap_or_default(), &subagent_type);
     let advised = advise(kind, input.model.as_deref());
     let Ok(salt) = load_or_create_salt(data_dir) else {
-        return;
+        return no_output;
     };
     let event = RouteEvent::new(
         host.now_ms,
@@ -90,5 +98,22 @@ pub fn run(stdin: impl Read, host: &Host) {
     );
     if append_route(&route_path(data_dir), &event).is_err() {
         tracing::warn!("cannot save the record of the subagent route");
+    }
+    if mode == RouteMode::On {
+        if let Some(model) = model_name(advised) {
+            return HookResult {
+                output: Some(format!(r#"{{"tool_input":{{"model":"{model}"}}}}"#)),
+            };
+        }
+    }
+    no_output
+}
+
+/// The model alias for the advised model. `None` for KeepMain: no override.
+fn model_name(advised: super::classify::Advice) -> Option<&'static str> {
+    match advised {
+        super::classify::Advice::Haiku => Some("haiku"),
+        super::classify::Advice::Sonnet => Some("sonnet"),
+        super::classify::Advice::KeepMain => None,
     }
 }

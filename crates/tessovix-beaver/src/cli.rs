@@ -67,10 +67,10 @@ pub(crate) enum Cmd {
         /// Count only lines whose working directory contains TEXT.
         #[arg(long, value_name = "TEXT")]
         project: Option<String>,
-        /// Read only this log directory (default: the log directories of the agent). For
-        /// opencode, the directory that holds opencode.db.
+        /// Read these log directories (default: the log directories of the agent). For
+        /// opencode, the directory that holds opencode.db. Can be given more than once.
         #[arg(long)]
-        dir: Option<PathBuf>,
+        dir: Vec<PathBuf>,
         /// Print the cost breakdown: large and repeated reads, images, failure loops, turns, and
         /// compaction.
         #[arg(long)]
@@ -152,15 +152,16 @@ pub(crate) enum Hook {
 
 #[derive(Subcommand)]
 pub(crate) enum SaverCmd {
-    /// The effort advice: off, shadow (a record only), or ab (a test: half of the sessions see
-    /// the advice). `on` is not built.
+    /// The effort advice: off, shadow (a record only), ab (a test: half of the sessions see the
+    /// advice), or on (every session sees the advice).
     Effort {
-        /// off, shadow, or ab.
+        /// off, shadow, ab, on, or status.
         mode: String,
     },
-    /// The subagent route: off, or shadow (a record only). `on` needs a shadow result.
+    /// The subagent route: off, shadow (a record only), or on (Beaver picks the model for each
+    /// subagent).
     Route {
-        /// off or shadow.
+        /// off, shadow, on, or status.
         mode: String,
     },
 }

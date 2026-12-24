@@ -108,7 +108,9 @@ async fn run() -> Result<()> {
         Cmd::Hook {
             hook: Hook::SubagentRoute,
         } => {
-            app::route::hook();
+            if let Some(output) = app::route::hook() {
+                println!("{output}");
+            }
             Ok(())
         }
         Cmd::Hook {
@@ -186,12 +188,12 @@ fn delegation(data: &Path) -> Result<delegate::Summary> {
     delegate::summary(&delegate::records_path(data)).context("cannot read the delegation records")
 }
 
-fn meter_source(format: meter::LogFormat, dir: Option<PathBuf>) -> Result<meter::Source> {
-    if let Some(dir) = dir {
+fn meter_source(format: meter::LogFormat, dir: Vec<PathBuf>) -> Result<meter::Source> {
+    if !dir.is_empty() {
         let prices = data_dir()
             .as_deref()
             .map_or_else(Prices::default, Prices::load);
-        let dirs = vec![format.location_in(dir)];
+        let dirs: Vec<PathBuf> = dir.into_iter().map(|d| format.location_in(d)).collect();
         return Ok(meter::Source::new(dirs, prices).with_format(format));
     }
     let dirs = format.default_dirs();

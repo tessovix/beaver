@@ -50,6 +50,16 @@ pub(super) fn assess(
         .and_then(|stats| repo_of(stats, session.salt, input.cwd.as_deref()?));
     let result = advise(current, stats.as_ref(), repo.as_deref(), now_ms);
     let event = ShadowEvent::new(now_ms, session.hash.to_owned(), current, &result);
+    if mode == EffortMode::On {
+        let line = match (&result, session.already_shown) {
+            (Ok(advice), false) => Some(advice_line(advice)),
+            _ => None,
+        };
+        return Assessment {
+            event: event.with_arm(Arm::Show, line.is_some()),
+            line,
+        };
+    }
     if mode != EffortMode::Ab {
         return Assessment { event, line: None };
     }

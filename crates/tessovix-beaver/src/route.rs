@@ -16,7 +16,7 @@ pub use event::{
     MAX_ROUTE_BYTES, RouteEvent, SubagentSummary, append_route, read_route, route_path,
     summarize_route,
 };
-pub use hook::{Host, ROUTE_VAR, run};
+pub use hook::{HookResult, Host, ROUTE_VAR, run};
 
 /// The mode of the subagent route.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,16 +27,15 @@ pub enum RouteMode {
     /// The hook keeps a record of the advice, and changes nothing.
     #[default]
     Shadow,
+    /// The hook picks the model for each subagent and overrides the tool input.
+    On,
 }
 
 /// Why a mode name is not accepted.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RouteModeError {
-    /// The mode `on` is not built.
-    #[error("on needs a shadow result: use off or shadow")]
-    OnNotBuilt,
     /// The name is not a mode.
-    #[error("the mode must be off or shadow")]
+    #[error("the mode must be off, shadow, or on")]
     Unknown,
 }
 
@@ -46,7 +45,7 @@ impl RouteMode {
         match text {
             "off" => Ok(Self::Off),
             "shadow" => Ok(Self::Shadow),
-            "on" => Err(RouteModeError::OnNotBuilt),
+            "on" => Ok(Self::On),
             _ => Err(RouteModeError::Unknown),
         }
     }
@@ -56,6 +55,7 @@ impl RouteMode {
         match self {
             Self::Off => "off",
             Self::Shadow => "shadow",
+            Self::On => "on",
         }
     }
 }

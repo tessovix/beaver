@@ -41,7 +41,7 @@ fn input() -> String {
     .to_string()
 }
 
-fn run_with(dir: &Dir, stdin: &[u8], settings: Option<PathBuf>, var: Option<&str>) {
+fn run_with(dir: &Dir, stdin: &[u8], settings: Option<PathBuf>, var: Option<&str>) -> Option<String> {
     let env = |name: &str| {
         (name == ROUTE_VAR)
             .then(|| var.map(str::to_owned))
@@ -53,7 +53,7 @@ fn run_with(dir: &Dir, stdin: &[u8], settings: Option<PathBuf>, var: Option<&str
         now_ms: 1_800_000_000_000,
         env: &env,
     };
-    run(stdin, &host);
+    run(stdin, &host).output
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn missing_data_dir_is_silent() {
         now_ms: 1,
         env: &env,
     };
-    run(input().as_bytes(), &host);
+    assert!(run(input().as_bytes(), &host).output.is_none());
 }
 
 #[test]
@@ -234,6 +234,54 @@ fn old_settings_file_loads_with_shadow() {
 fn mode_names() {
     assert_eq!(RouteMode::parse("off"), Ok(RouteMode::Off));
     assert_eq!(RouteMode::parse("shadow"), Ok(RouteMode::Shadow));
-    assert_eq!(RouteMode::parse("on"), Err(RouteModeError::OnNotBuilt));
+    assert_eq!(RouteMode::parse("on"), Ok(RouteMode::On));
     assert_eq!(RouteMode::parse("ab"), Err(RouteModeError::Unknown));
+}
+
+#[test]
+fn on_mode_outputs_model_override_for_search() {
+    let dir = Dir::new();
+    let path = settings_path(&dir.0);
+    let mut settings = Settings::default();
+    settings.saver.route = RouteMode::On;
+    settings.save(&path).unwrap();
+    let output = run_with(&dir, input().as_bytes(), Some(path), None);
+    let output = output.expect("on mode should output JSON for a search task");
+    let parsed: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(parsed["tool_input"]["model"], "haiku");
+}
+
+#[test]
+fn on_mode_keeps_main_for_review() {
+    let dir = Dir::new();
+    let path = settings_path(&dir.0);
+    let mut settings = Settings::default();
+    settings.saver.route = RouteMode::On;
+    settings.save(&path).unwrap();
+    let review = json!({"session_id": SESSION_MARKER, "tool_name": "Agent",
+        "tool_input": {"description": "Review this code", "subagent_type": "reviewer"}})
+        .to_string();
+    let output = run_with(&dir, review.as_bytes(), Some(path), None);
+    assert!(output.is_none(), "review should keep the main model");
+}
+
+#[test]
+fn on_mode_keeps_explicit_model() {
+    let dir = Dir::new();
+    let path = settings_path(&dir.0);
+    let mut settings = Settings::default();
+    settings.saver.route = RouteMode::On;
+    settings.save(&path).unwrap();
+    let explicit = json!({"session_id": SESSION_MARKER, "tool_name": "Agent",
+        "tool_input": {"description": "Find files", "model": "opus"}})
+        .to_string();
+    let output = run_with(&dir, explicit.as_bytes(), Some(path), None);
+    assert!(output.is_none(), "explicit model should be kept");
+}
+
+#[test]
+fn shadow_mode_outputs_nothing() {
+    let dir = Dir::new();
+    let output = run_with(&dir, input().as_bytes(), None, None);
+    assert!(output.is_none(), "shadow mode should output nothing");
 }

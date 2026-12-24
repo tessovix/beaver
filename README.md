@@ -31,10 +31,10 @@ cargo build --release -p tessovix-beaver
 | `beaver report` | Statistics from the proxy rows and from [delegation](#plugin-for-claude-code) |
 | `beaver mcp` | The tools of delegation for a coding agent, on standard input and output |
 | `beaver nudge status\|on\|off` | Say if the [context notice](#context-notice) is on, or turn it on or off |
-| `beaver saver effort off\|shadow\|ab` | Turn off, keep in shadow mode, or test (A/B), the [effort advice](#effort-advice-shadow-mode-and-ab-test) |
-| `beaver saver route off\|shadow` | Turn off, or keep in shadow mode, the subagent route. In shadow mode Beaver only records which model it would pick for a subagent. It changes no call |
+| `beaver saver effort off\|shadow\|ab\|on` | Turn off, keep in shadow mode, test (A/B), or turn on the [effort advice](#effort-advice-shadow-mode-and-ab-test). On: every session sees the advice |
+| `beaver saver route off\|shadow\|on` | Turn off, keep in shadow mode, or turn on the [subagent route](#subagent-route). On: Beaver picks the model for each subagent |
 | `beaver hook context-nudge` | The hook of the plugin that shows the context notice. Claude Code runs it; you do not |
-| `beaver hook subagent-route` | The hook of the plugin that records the subagent route. Claude Code runs it; you do not. It stores no task text |
+| `beaver hook subagent-route` | The hook of the plugin that routes subagents. Claude Code runs it; you do not. It stores no task text |
 | `beaver telemetry show\|status\|on\|off` | Print the next [usage report](#usage-report), say if it is on, off, or not asked yet, or save your answer |
 
 Beaver sends no usage data to Tessovix or to another party unless you answer yes to the
@@ -488,11 +488,12 @@ setting. `beaver nudge on` turns it on again.
 | `BEAVER_NUDGE` | `0` turns the notice off. `1` turns it on |
 | `BEAVER_NUDGE_TOKENS` | The size of a big context, from 20 000 to 900 000 (default 120 000) |
 
-## Effort advice (shadow mode and A/B test)
+## Effort advice (shadow mode, A/B test, and on)
 
 The same hook can compute an advice to use the next lower reasoning effort (for example, low
 instead of medium) when the current level costs much more for the same result. In shadow mode
 (the default), Beaver shows no advice. In ab mode, Beaver tests the advice on your normal sessions.
+In on mode, every session sees the advice.
 
 The advice needs 5 or more passed tasks at the current level. If the lower level has fewer than
 20 passed tasks, the advice is "untested": no numbers show its cost yet, and only a test can.
@@ -526,6 +527,29 @@ its own. You work as before.
 - The result is "running" until each arm has 30 passed tasks, or 14 days have passed since the
   first A/B event. Then it is "cheaper" if the show arm costs at most 85% of the control arm and
   has at most 10 points more rework. Else it is "no_saving".
+
+### On mode
+
+`beaver saver effort on` turns on the advice for every session. Each session sees one advice line,
+once, when the rule has an advice. Use it after shadow or A/B data shows the advice is correct.
+
+## Subagent route
+
+The plugin hook `subagent-route` runs before each `Agent` tool call. In shadow mode (the default),
+Beaver records which model it would pick for the subagent but changes nothing. In on mode, Beaver
+overrides the model of the subagent:
+
+| Task kind | Model |
+|---|---|
+| Search, summary, rename, docs | haiku |
+| Test | sonnet |
+| Review, design, other | keep the main model |
+
+A call that sets an explicit model keeps it. Beaver decides the kind from the description and the
+agent type of the call.
+
+`beaver saver route on` turns on the route. `beaver saver route off` stops the records and the
+routing.
 
 ## OpenCode with a saved provider
 
@@ -617,7 +641,7 @@ beaver meter --agent claude-code compare --since 2026-12-01 --json
 | `--agent NAME` | The agent whose logs Beaver reads |
 | `--days N` | Count the last N days (default 30) |
 | `--project TEXT` | Count the lines whose working directory contains TEXT |
-| `--dir PATH` | Read only this log location |
+| `--dir PATH` | Read this log location (can be given more than once for multiple machines) |
 | `--breakdown` | Print the [cost breakdown](#cost-breakdown) instead of the report |
 | `--json` | Print JSON |
 
